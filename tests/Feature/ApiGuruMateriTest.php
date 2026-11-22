@@ -17,7 +17,7 @@ class ApiGuruMateriTest extends TestCase
     {
         parent::setUp();
 
-        Schema::create('users', function (Blueprint $table): void {
+        Schema::create('tm_user', function (Blueprint $table): void {
             $table->string('id_user', 50)->primary();
             $table->string('nomor_induk', 50)->nullable()->unique();
             $table->string('nama_lengkap', 100);
@@ -30,7 +30,7 @@ class ApiGuruMateriTest extends TestCase
             $table->timestamps();
         });
 
-        Schema::create('mapel', function (Blueprint $table): void {
+        Schema::create('tm_mapel', function (Blueprint $table): void {
             $table->string('id_mapel', 50)->primary();
             $table->string('kode_mapel', 20)->unique();
             $table->string('nama_mapel', 100);
@@ -38,30 +38,30 @@ class ApiGuruMateriTest extends TestCase
             $table->timestamps();
         });
 
-        Schema::create('materis', function (Blueprint $table): void {
+        Schema::create('tm_materi', function (Blueprint $table): void {
             $table->string('id_materi', 50)->primary();
             $table->string('judul', 150);
             $table->string('bab', 50)->nullable();
             $table->string('kelas', 50)->nullable();
-            $table->string('id_mapel', 50)->nullable();
+            $table->string('id_mapel', 50);
             $table->text('deskripsi')->nullable();
             $table->string('isi_materi', 255)->nullable();
             $table->string('link_youtube', 255)->nullable();
             $table->string('id_user', 50);
             $table->timestamps();
             $table->unique(['kelas', 'bab', 'judul']);
-            $table->foreign('id_mapel')->references('id_mapel')->on('mapel');
-            $table->foreign('id_user')->references('id_user')->on('users');
+            $table->foreign('id_mapel')->references('id_mapel')->on('tm_mapel');
+            $table->foreign('id_user')->references('id_user')->on('tm_user');
         });
 
-        Schema::create('progress', function (Blueprint $table): void {
+        Schema::create('tr_progress', function (Blueprint $table): void {
             $table->string('id_progress', 50)->primary();
             $table->string('id_materi', 50);
             $table->string('id_user', 50);
             $table->string('status', 30)->nullable();
             $table->date('tanggal')->nullable();
-            $table->foreign('id_materi')->references('id_materi')->on('materis');
-            $table->foreign('id_user')->references('id_user')->on('users');
+            $table->foreign('id_materi')->references('id_materi')->on('tm_materi');
+            $table->foreign('id_user')->references('id_user')->on('tm_user');
         });
 
         Mapel::create([
@@ -202,19 +202,16 @@ class ApiGuruMateriTest extends TestCase
         $this->assertSame([], Storage::disk('public')->allFiles());
     }
 
-    public function test_teacher_can_create_materi_without_a_subject(): void
+    public function test_api_requires_a_subject_when_creating_materi(): void
     {
         $this->actingAs($this->teacher(), 'sanctum')
             ->post('/api/guru/materi', [
                 'judul' => 'Materi tanpa mapel',
             ], ['Accept' => 'application/json'])
-            ->assertCreated()
-            ->assertJsonPath('data.id_mapel', null)
-            ->assertJsonPath('data.judul', 'Materi tanpa mapel');
+            ->assertUnprocessable()
+            ->assertJsonValidationErrors('id_mapel');
 
-        $this->assertDatabaseHas('materis', [
-            'id_materi' => 'M001',
-            'id_mapel' => null,
+        $this->assertDatabaseMissing('tm_materi', [
             'judul' => 'Materi tanpa mapel',
         ]);
     }
@@ -230,12 +227,26 @@ class ApiGuruMateriTest extends TestCase
             ->assertOk()
             ->assertJsonPath('data.0.id_mapel', 'MP001')
             ->assertJsonPath('data.0.kode_mapel', 'TIK')
+            ->assertJsonPath('data.0.value', 'MP001')
+            ->assertJsonPath('data.0.label', 'TIK - Teknologi Informasi')
+            ->assertJsonPath('data.0.is_aktif', true)
             ->assertJsonMissing(['id_mapel' => 'MP002']);
 
         $this->actingAs($this->teacher(), 'sanctum')
             ->getJson('/api/guru/materi')
             ->assertOk()
             ->assertJsonPath('data.0.pdf_url', $materi->pdfUrl());
+    }
+
+    public function test_api_includes_the_current_inactive_subject_for_the_edit_dropdown(): void
+    {
+        $this->actingAs($this->teacher(), 'sanctum')
+            ->getJson('/api/guru/mapel?current_id=MP002')
+            ->assertOk()
+            ->assertJsonCount(2, 'data')
+            ->assertJsonPath('data.0.value', 'MP002')
+            ->assertJsonPath('data.0.label', 'IPA - Ilmu Pengetahuan Alam (nonaktif)')
+            ->assertJsonPath('data.0.is_aktif', false);
     }
 
     public function test_student_materi_response_includes_the_pdf_url(): void

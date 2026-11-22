@@ -6,11 +6,9 @@ use App\Http\Controllers\Controller;
 use App\Models\Mapel;
 use App\Models\Materi;
 use Illuminate\Database\Eloquent\Builder;
-use Illuminate\Database\Query\Builder as QueryBuilder;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Log;
-use Illuminate\Support\Facades\Schema;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Validation\Rule;
 use Illuminate\Validation\ValidationException;
@@ -36,13 +34,23 @@ class GuruMateriController extends Controller
     public function mapel(Request $request): JsonResponse
     {
         $mapel = Mapel::query()
-            ->where('is_aktif', true)
-            ->when(
-                $request->filled('current_id'),
-                fn (Builder $query) => $query->orWhere('id_mapel', $request->string('current_id')->toString())
-            )
+            ->where(function (Builder $query) use ($request): void {
+                $query->where('is_aktif', true);
+
+                if ($request->filled('current_id')) {
+                    $query->orWhere('id_mapel', $request->string('current_id')->toString());
+                }
+            })
             ->orderBy('nama_mapel')
-            ->get(['id_mapel', 'kode_mapel', 'nama_mapel']);
+            ->get(['id_mapel', 'kode_mapel', 'nama_mapel', 'is_aktif'])
+            ->map(fn (Mapel $item): array => [
+                'id_mapel' => $item->id_mapel,
+                'kode_mapel' => $item->kode_mapel,
+                'nama_mapel' => $item->nama_mapel,
+                'value' => $item->id_mapel,
+                'label' => $item->kode_mapel.' - '.$item->nama_mapel.($item->is_aktif ? '' : ' (nonaktif)'),
+                'is_aktif' => $item->is_aktif,
+            ]);
 
         return response()->json(['data' => $mapel]);
     }
@@ -145,16 +153,11 @@ class GuruMateriController extends Controller
      */
     private function rules(?Materi $materi = null): array
     {
-        $mapelRules = ['sometimes', 'nullable', 'string'];
-        if (Schema::hasColumn('materis', 'id_mapel') && Schema::hasTable('mapel')) {
-            $mapelRules[] = Rule::exists('mapel', 'id_mapel')
-                ->where(fn (QueryBuilder $query) => $query
-                    ->where('is_aktif', true)
-                    ->when($materi !== null, fn (QueryBuilder $query) => $query
-                        ->orWhere('id_mapel', $materi->id_mapel)));
-        } else {
-            $mapelRules[] = 'prohibited';
-        }
+        $mapelRules = ['required', 'string', Rule::exists((new Mapel)->getTable(), 'id_mapel')
+            ->where(fn ($query) => $query
+                ->where('is_aktif', true)
+                ->when($materi !== null, fn ($query) => $query
+                    ->orWhere('id_mapel', $materi->id_mapel)))];
 
         return [
             'id_mapel' => $mapelRules,
@@ -173,6 +176,7 @@ class GuruMateriController extends Controller
     private function messages(): array
     {
         return [
+            'id_mapel.required' => 'Mata pelajaran wajib dipilih.',
             'id_mapel.exists' => 'Mata pelajaran tidak tersedia.',
             'file_pdf.mimes' => 'File materi harus berformat PDF.',
             'file_pdf.max' => 'Ukuran file PDF maksimal 10 MB.',

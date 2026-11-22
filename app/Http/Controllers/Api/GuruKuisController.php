@@ -4,6 +4,7 @@ namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;
 use App\Models\Kuis;
+use App\Models\Mapel;
 use App\Models\Materi;
 use App\Models\Remedial;
 use App\Models\Soal;
@@ -11,13 +12,44 @@ use App\Models\TahunAjaran;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Schema;
+use Illuminate\Support\Facades\Storage;
 use Illuminate\Validation\Rule;
 use Illuminate\Validation\ValidationException;
+use RuntimeException;
+use Throwable;
 
 class GuruKuisController extends Controller
 {
     private const KATEGORI = ['post-test', 'pre-test', 'kuis harian', 'ulangan', 'remedial'];
+
+    public function tahunAjaranAktif(): JsonResponse
+    {
+        $table = (new TahunAjaran)->getTable();
+        if (! Schema::hasTable($table) && Schema::hasTable('tahun_ajaran')) {
+            $table = 'tahun_ajaran';
+        }
+
+        $tahunAjaran = Schema::hasTable($table)
+            ? DB::table($table)
+                ->where('is_aktif', true)
+                ->first(['id_tahun_ajaran', 'nama'])
+            : null;
+
+        if ($tahunAjaran === null) {
+            return response()->json([
+                'message' => 'Belum ada tahun ajaran aktif.',
+            ], 404);
+        }
+
+        return response()->json([
+            'data' => [
+                'id_tahun_ajaran' => $tahunAjaran->id_tahun_ajaran,
+                'nama' => $tahunAjaran->nama,
+            ],
+        ]);
+    }
 
     public function index(): JsonResponse
     {
@@ -146,6 +178,15 @@ class GuruKuisController extends Controller
 
         foreach ($soal as $index => $item) {
             $number = $index + 1;
+
+            if ($item->tipe_soal === 'esai') {
+                if (! $item->pertanyaan || $item->bobot === null || $item->bobot <= 0) {
+                    $errors[] = "Data soal nomor {$number} belum lengkap.";
+                }
+
+                continue;
+            }
+
             $correctOption = 'opsi_'.strtolower($item->jawaban);
 
             if (
@@ -198,7 +239,9 @@ class GuruKuisController extends Controller
             ]);
         }
 
-        $this->ensureCorrectOption($validated);
+        if ($validated['jawaban'] !== null) {
+            $this->ensureCorrectOption($validated);
+        }
         $totalBobot = (float) $kuis->soal()->sum('bobot') + (float) $validated['bobot'];
 
         if ($totalBobot > 100) {
@@ -207,10 +250,30 @@ class GuruKuisController extends Controller
             ]);
         }
 
-        $soal = $kuis->soal()->create([
-            ...$validated,
-            'id_soal' => $this->nextSoalId(),
-        ]);
+        $imagePath = null;
+        $questionId = $this->nextSoalId();
+
+        try {
+            if ($request->hasFile('gambar')) {
+                $imagePath = $request->file('gambar')->store('soal', 'public');
+                if ($imagePath === false) {
+                    throw new RuntimeException('Gambar soal gagal disimpan.');
+                }
+                $validated['gambar_path'] = $imagePath;
+            }
+
+            unset($validated['gambar']);
+            $soal = $kuis->soal()->create([
+                ...$validated,
+                'id_soal' => $questionId,
+            ]);
+        } catch (Throwable $exception) {
+            if (is_string($imagePath)) {
+                $this->deleteQuestionImage($imagePath, $questionId);
+            }
+
+            throw $exception;
+        }
 
         return response()->json([
             'message' => 'Soal berhasil ditambahkan.',
@@ -235,7 +298,9 @@ class GuruKuisController extends Controller
             ]);
         }
 
-        $this->ensureCorrectOption($validated);
+        if ($validated['jawaban'] !== null) {
+            $this->ensureCorrectOption($validated);
+        }
         $totalBobot = (float) $kuis->soal()->sum('bobot')
             - (float) $soal->bobot
             + (float) $validated['bobot'];
@@ -246,7 +311,31 @@ class GuruKuisController extends Controller
             ]);
         }
 
-        $soal->update($validated);
+        $oldImagePath = $soal->gambar_path;
+        $newImagePath = null;
+
+        try {
+            if ($request->hasFile('gambar')) {
+                $newImagePath = $request->file('gambar')->store('soal', 'public');
+                if ($newImagePath === false) {
+                    throw new RuntimeException('Gambar soal gagal disimpan.');
+                }
+                $validated['gambar_path'] = $newImagePath;
+            }
+
+            unset($validated['gambar']);
+            $soal->update($validated);
+        } catch (Throwable $exception) {
+            if (is_string($newImagePath)) {
+                $this->deleteQuestionImage($newImagePath, $soal->id_soal);
+            }
+
+            throw $exception;
+        }
+
+        if ($newImagePath !== null && $oldImagePath && $oldImagePath !== $newImagePath) {
+            $this->deleteQuestionImage($oldImagePath, $soal->id_soal);
+        }
 
         return response()->json([
             'message' => 'Soal berhasil diperbarui.',
@@ -258,7 +347,12 @@ class GuruKuisController extends Controller
     {
         $this->ensureSoalBelongsToKuis($kuis, $soal);
         $this->ensureDraft($kuis);
+        $imagePath = $soal->gambar_path;
         $soal->delete();
+
+        if ($imagePath) {
+            $this->deleteQuestionImage($imagePath, $soal->id_soal);
+        }
 
         return response()->json([
             'message' => 'Soal berhasil dihapus.',
@@ -270,15 +364,35 @@ class GuruKuisController extends Controller
      */
     private function validatedKuis(Request $request, ?Kuis $kuis = null): array
     {
-        $supportsTahunAjaran = Schema::hasColumn('kuis', 'id_tahun_ajaran');
+        $kuisTable = (new Kuis)->getTable();
+        if (! Schema::hasColumn($kuisTable, 'id_tahun_ajaran') &&
+            Schema::hasColumn('kuis', 'id_tahun_ajaran')) {
+            $kuisTable = 'kuis';
+        }
+        $supportsTahunAjaran = Schema::hasColumn($kuisTable, 'id_tahun_ajaran');
         $idTahunAjaran = $supportsTahunAjaran ? $kuis?->id_tahun_ajaran : null;
-        if ($supportsTahunAjaran && $idTahunAjaran === null && Schema::hasTable('tahun_ajaran')) {
-            $idTahunAjaran = TahunAjaran::aktif()?->id_tahun_ajaran;
+        $tahunAjaranTable = (new TahunAjaran)->getTable();
+        if (! Schema::hasTable($tahunAjaranTable) && Schema::hasTable('tahun_ajaran')) {
+            $tahunAjaranTable = 'tahun_ajaran';
+        }
+        if ($supportsTahunAjaran && $idTahunAjaran === null && Schema::hasTable($tahunAjaranTable)) {
+            $idTahunAjaran = DB::table($tahunAjaranTable)
+                ->where('is_aktif', true)
+                ->value('id_tahun_ajaran');
+        }
+        if ($supportsTahunAjaran && $idTahunAjaran === null) {
+            throw ValidationException::withMessages([
+                'tahun_ajaran' => ['Belum ada tahun ajaran aktif. Hubungi admin sekolah.'],
+            ]);
         }
 
+        $mapelTable = (new Mapel)->getTable();
+        if (! Schema::hasTable($mapelTable) && Schema::hasTable('mapel')) {
+            $mapelTable = 'mapel';
+        }
         $mapelRules = ['nullable', 'string'];
-        if (Schema::hasTable('mapel')) {
-            $mapelRules[] = Rule::exists('mapel', 'id_mapel')
+        if (Schema::hasTable($mapelTable)) {
+            $mapelRules[] = Rule::exists($mapelTable, 'id_mapel')
                 ->where(fn ($query) => $query
                     ->where('is_aktif', true)
                     ->when($kuis !== null, fn ($query) => $query->orWhere('id_mapel', $kuis->id_mapel)));
@@ -291,6 +405,7 @@ class GuruKuisController extends Controller
             'deskripsi' => ['nullable', 'string'],
             'kategori' => ['required', Rule::in(self::KATEGORI)],
             'id_mapel' => $mapelRules,
+            'tingkat_kesulitan' => ['nullable', Rule::in(['mudah', 'sedang', 'sulit'])],
             'alokasi_waktu' => ['nullable', 'integer', 'min:1', 'max:300'],
             'kkm' => ['nullable', 'numeric', 'min:0', 'max:100'],
             'waktu_mulai' => ['required_if:kategori,ulangan', 'nullable', 'date'],
@@ -316,6 +431,7 @@ class GuruKuisController extends Controller
         if ($supportsTahunAjaran) {
             $validated['id_tahun_ajaran'] = $idTahunAjaran;
         }
+        $validated['tingkat_kesulitan'] ??= $kuis?->tingkat_kesulitan ?? 'mudah';
 
         if ($validated['kategori'] === 'ulangan') {
             if (
@@ -355,19 +471,38 @@ class GuruKuisController extends Controller
      */
     private function validatedSoal(Request $request): array
     {
+        $isPilihanGanda = collect($request->only([
+            'opsi_a',
+            'opsi_b',
+            'opsi_c',
+            'opsi_d',
+            'opsi_e',
+            'jawaban',
+        ]))->contains(fn ($value): bool => filled($value));
+
         $validated = $request->validate([
             'pertanyaan' => ['required', 'string'],
-            'opsi_a' => ['required', 'string', 'max:255'],
-            'opsi_b' => ['required', 'string', 'max:255'],
-            'opsi_c' => ['required', 'string', 'max:255'],
-            'opsi_d' => ['required', 'string', 'max:255'],
-            'opsi_e' => ['nullable', 'string', 'max:255'],
-            'jawaban' => ['required', Rule::in(['A', 'B', 'C', 'D', 'E'])],
+            'tipe_soal' => ['prohibited'],
+            'opsi_a' => [$isPilihanGanda ? 'required' : 'prohibited', 'string', 'max:255'],
+            'opsi_b' => [$isPilihanGanda ? 'required' : 'prohibited', 'string', 'max:255'],
+            'opsi_c' => [$isPilihanGanda ? 'required' : 'prohibited', 'string', 'max:255'],
+            'opsi_d' => [$isPilihanGanda ? 'required' : 'prohibited', 'string', 'max:255'],
+            'opsi_e' => [$isPilihanGanda ? 'nullable' : 'prohibited', 'string', 'max:255'],
+            'jawaban' => [$isPilihanGanda ? 'required' : 'prohibited', Rule::in(['A', 'B', 'C', 'D', 'E'])],
             'bobot' => ['required', 'numeric', 'min:0.01', 'max:100'],
-            'tingkat_kesulitan' => ['nullable', Rule::in(['mudah', 'sedang', 'sulit'])],
+            'gambar' => ['nullable', 'image', 'mimes:jpeg,png,webp', 'max:5120'],
         ]);
 
-        $validated['tingkat_kesulitan'] ??= 'mudah';
+        if (! $isPilihanGanda) {
+            $validated += [
+                'opsi_a' => null,
+                'opsi_b' => null,
+                'opsi_c' => null,
+                'opsi_d' => null,
+                'opsi_e' => null,
+                'jawaban' => null,
+            ];
+        }
 
         return $validated;
     }
@@ -394,6 +529,17 @@ class GuruKuisController extends Controller
     private function ensureSoalBelongsToKuis(Kuis $kuis, Soal $soal): void
     {
         abort_unless($soal->id_kuis === $kuis->id_kuis, 404);
+    }
+
+    private function deleteQuestionImage(string $path, string $questionId): void
+    {
+        $disk = Storage::disk('public');
+        if ($disk->exists($path) && ! $disk->delete($path)) {
+            Log::warning('Gagal menghapus gambar soal.', [
+                'id_soal' => $questionId,
+                'path' => $path,
+            ]);
+        }
     }
 
     private function nextKuisId(): string

@@ -4,9 +4,11 @@ namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;
 use App\Models\DraftJawaban;
+use App\Models\JawabanSiswa;
 use App\Models\Kuis;
 use App\Models\Materi;
 use App\Models\Mengerjakan;
+use App\Models\NilaiEssay;
 use App\Models\Progress;
 use App\Models\RemedialSiswa;
 use App\Models\SesiKuis;
@@ -210,6 +212,7 @@ class SiswaController extends Controller
                 'id_soal',
                 'id_kuis',
                 'pertanyaan',
+                'gambar_path',
                 'opsi_a',
                 'opsi_b',
                 'opsi_c',
@@ -222,7 +225,7 @@ class SiswaController extends Controller
         $draftJawaban = DraftJawaban::query()
             ->where('id_kuis', $kuis->id_kuis)
             ->where('id_user', $user->id_user)
-            ->get(['id_soal', 'jawaban_dipilih'])
+            ->get(['id_soal', 'jawaban_dipilih', 'jawaban_teks'])
             ->keyBy('id_soal');
 
         return response()->json([
@@ -242,7 +245,6 @@ class SiswaController extends Controller
     {
         $validated = $request->validate([
             'id_soal' => ['required', 'string'],
-            'jawaban' => ['nullable', 'in:A,B,C,D,E'],
         ]);
         $user = $request->user();
         $this->ensureKuisIsAvailable($kuis, $user);
@@ -277,6 +279,16 @@ class SiswaController extends Controller
             ], 404);
         }
 
+        $jawaban = $soal->tipe_soal === 'esai'
+            ? $request->validate([
+                'jawaban' => ['prohibited'],
+                'jawaban_teks' => ['nullable', 'string', 'max:20000'],
+            ])
+            : $request->validate([
+                'jawaban' => ['nullable', 'in:A,B,C,D,E'],
+                'jawaban_teks' => ['prohibited'],
+            ]);
+
         $draft = DraftJawaban::updateOrCreate(
             [
                 'id_kuis' => $kuis->id_kuis,
@@ -284,7 +296,12 @@ class SiswaController extends Controller
                 'id_soal' => $soal->id_soal,
             ],
             [
-                'jawaban_dipilih' => $validated['jawaban'] ?? null,
+                'jawaban_dipilih' => $soal->tipe_soal === 'pilihan_ganda'
+                    ? ($jawaban['jawaban'] ?? null)
+                    : null,
+                'jawaban_teks' => $soal->tipe_soal === 'esai'
+                    ? ($jawaban['jawaban_teks'] ?? null)
+                    : null,
                 'updated_at' => now(),
             ]
         );
@@ -295,6 +312,7 @@ class SiswaController extends Controller
                 'id_draft' => $draft->id_draft,
                 'id_soal' => $draft->id_soal,
                 'jawaban_dipilih' => $draft->jawaban_dipilih,
+                'jawaban_teks' => $draft->jawaban_teks,
             ],
         ]);
     }
@@ -333,8 +351,13 @@ class SiswaController extends Controller
 
             $totalBobot = $soal->sum(fn (Soal $item): float => (float) $item->bobot);
             $bobotBenar = 0.0;
+            $adaSoalEsai = $soal->contains(fn (Soal $item): bool => $item->tipe_soal === 'esai');
 
             foreach ($soal as $item) {
+                if ($item->tipe_soal === 'esai') {
+                    continue;
+                }
+
                 $jawabanSiswa = $draftJawaban->get($item->id_soal)?->jawaban_dipilih;
 
                 if ($jawabanSiswa && strtoupper($jawabanSiswa) === strtoupper($item->jawaban)) {
@@ -354,11 +377,31 @@ class SiswaController extends Controller
                 'tanggal' => now()->toDateString(),
                 'percobaan_ke' => $sesi->percobaan_ke,
                 'status_pengerjaan' => 'final',
-                'status_validasi' => $lulusOtomatis
+                'status_validasi' => ! $adaSoalEsai && $lulusOtomatis
                     ? 'sudah divalidasi'
                     : 'belum divalidasi',
                 'id_validator' => null,
             ]);
+
+            foreach ($soal as $item) {
+                $jawabanDraft = $draftJawaban->get($item->id_soal);
+
+                if ($item->tipe_soal === 'esai') {
+                    NilaiEssay::create([
+                        'id_mengerjakan' => $hasil->id_mengerjakan,
+                        'id_soal' => $item->id_soal,
+                        'jawaban_teks' => $jawabanDraft?->jawaban_teks,
+                    ]);
+
+                    continue;
+                }
+
+                JawabanSiswa::create([
+                    'id_mengerjakan' => $hasil->id_mengerjakan,
+                    'id_soal' => $item->id_soal,
+                    'jawaban_dipilih' => $jawabanDraft?->jawaban_dipilih,
+                ]);
+            }
 
             if ($kuis->kategori === 'remedial') {
                 RemedialSiswa::query()
@@ -400,6 +443,7 @@ class SiswaController extends Controller
                     ->orWhere('status_validasi', '!=', 'sudah divalidasi');
             })
             ->whereNotNull('nilai')
+            ->whereDoesntHave('nilaiEssay', fn (Builder $query) => $query->whereNull('nilai'))
             ->whereHas('kuis', function (Builder $query): void {
                 $query->whereNotNull('kkm')
                     ->whereColumn('tm_kuis.kkm', '<=', 'tr_mengerjakan.nilai');

@@ -5,14 +5,15 @@ namespace App\Http\Controllers;
 use App\Models\Kuis;
 use App\Models\Mapel;
 use App\Models\Materi;
-use App\Models\Soal;
 use App\Models\Remedial;
+use App\Models\Soal;
 use App\Models\TahunAjaran;
 use App\Support\MenghasilkanId;
+use Carbon\Carbon;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Auth;
 use Illuminate\Validation\Rule;
 use Illuminate\Validation\ValidationException;
-use Illuminate\Support\Facades\Auth;
 
 class KuisController extends Controller
 {
@@ -23,7 +24,7 @@ class KuisController extends Controller
     private function pilihanMapel(?string $idMapelSaatIni = null)
     {
         return Mapel::where(fn ($q) => $q->where('is_aktif', 1)
-                ->when($idMapelSaatIni, fn ($q) => $q->orWhere('id_mapel', $idMapelSaatIni)))
+            ->when($idMapelSaatIni, fn ($q) => $q->orWhere('id_mapel', $idMapelSaatIni)))
             ->orderBy('nama_mapel')
             ->get();
     }
@@ -33,7 +34,7 @@ class KuisController extends Controller
         return [
             'required',
             'string',
-            Rule::exists('mapel', 'id_mapel')->where(fn ($q) => $q->where('is_aktif', 1)
+            Rule::exists('tm_mapel', 'id_mapel')->where(fn ($q) => $q->where('is_aktif', 1)
                 ->when($idMapelSaatIni, fn ($q) => $q->orWhere('id_mapel', $idMapelSaatIni))),
         ];
     }
@@ -42,7 +43,7 @@ class KuisController extends Controller
     {
         Kuis::sinkronisasiStatus();
 
-        $idMapel = $request->query('mapel');
+        $idMapel = $request->query('tm_mapel');
 
         $mapelAktif = Mapel::aktif()
             ->withCount(['kuis' => function ($q) {
@@ -77,12 +78,12 @@ class KuisController extends Controller
             ->get();
 
         $kuisAsal = Kuis::where('is_aktif', true)
-        ->whereRaw('LOWER(TRIM(kategori)) = ?', ['ulangan'])
-        ->orderBy('judul')
-        ->get();
+            ->whereRaw('LOWER(TRIM(kategori)) = ?', ['ulangan'])
+            ->orderBy('judul')
+            ->get();
 
         $mapel = $this->pilihanMapel();
-        $mapelTerpilih = $request->query('mapel');
+        $mapelTerpilih = $request->query('tm_mapel');
 
         $tahunAjaran = TahunAjaran::aktif();
 
@@ -118,7 +119,7 @@ class KuisController extends Controller
             'waktu_selesai' => 'nullable|date',
 
             'materi' => 'nullable|array',
-            'materi.*' => 'exists:materi,id_materi',
+            'materi.*' => 'exists:tm_materi,id_materi',
 
             'id_kuis_asal' => 'nullable|exists:kuis,id_kuis',
         ], [
@@ -135,8 +136,7 @@ class KuisController extends Controller
             if (empty($validated['id_kuis_asal'])) {
                 return back()
                     ->withErrors([
-                        'id_kuis_asal' =>
-                            'Kuis remedial wajib memiliki kuis asal.',
+                        'id_kuis_asal' => 'Kuis remedial wajib memiliki kuis asal.',
                     ])
                     ->withInput();
             }
@@ -157,14 +157,14 @@ class KuisController extends Controller
         */
         if ($validated['kategori'] === 'ulangan') {
 
-            if (!$request->waktu_mulai || !$request->waktu_selesai) {
+            if (! $request->waktu_mulai || ! $request->waktu_selesai) {
                 throw ValidationException::withMessages([
                     'waktu_mulai' => 'Waktu mulai dan waktu selesai wajib diisi untuk ulangan.',
                 ]);
             }
 
-            $waktuMulai = \Carbon\Carbon::parse($request->waktu_mulai);
-            $waktuSelesai = \Carbon\Carbon::parse($request->waktu_selesai);
+            $waktuMulai = Carbon::parse($request->waktu_mulai);
+            $waktuSelesai = Carbon::parse($request->waktu_selesai);
 
             if ($waktuMulai->lt(now())) {
                 throw ValidationException::withMessages([
@@ -181,10 +181,10 @@ class KuisController extends Controller
             $validated['waktu_mulai'] = $request->waktu_mulai;
             $validated['waktu_selesai'] = $request->waktu_selesai;
 
-        } elseif (!empty($request->waktu_mulai) || !empty($request->waktu_selesai)) {
-            if (!empty($request->waktu_mulai) && !empty($request->waktu_selesai)) {
-                $waktuMulai = \Carbon\Carbon::parse($request->waktu_mulai);
-                $waktuSelesai = \Carbon\Carbon::parse($request->waktu_selesai);
+        } elseif (! empty($request->waktu_mulai) || ! empty($request->waktu_selesai)) {
+            if (! empty($request->waktu_mulai) && ! empty($request->waktu_selesai)) {
+                $waktuMulai = Carbon::parse($request->waktu_mulai);
+                $waktuSelesai = Carbon::parse($request->waktu_selesai);
 
                 if ($waktuSelesai->lte($waktuMulai)) {
                     throw ValidationException::withMessages([
@@ -201,7 +201,7 @@ class KuisController extends Controller
             $validated['waktu_selesai'] = null;
         }
 
-        $validated['id_kuis'] = $this->idBerikutnya('kuis', 'id_kuis', 'K');
+        $validated['id_kuis'] = $this->idBerikutnya('tm_kuis', 'id_kuis', 'K');
         $validated['id_tahun_ajaran'] = $tahunAjaran->id_tahun_ajaran;
 
         /*
@@ -250,7 +250,7 @@ class KuisController extends Controller
         }
 
         return redirect()
-            ->route('kuis.index', ['mapel' => $kuis->id_mapel])
+            ->route('kuis.index', ['tm_mapel' => $kuis->id_mapel])
             ->with('success', 'Kuis berhasil dibuat sebagai draft.');
     }
 
@@ -322,7 +322,7 @@ class KuisController extends Controller
             'waktu_mulai' => 'nullable|date',
             'waktu_selesai' => 'nullable|date',
             'materi' => 'nullable|array',
-            'materi.*' => 'exists:materi,id_materi',
+            'materi.*' => 'exists:tm_materi,id_materi',
         ], [
             'id_mapel.required' => 'Mata pelajaran wajib dipilih.',
             'id_mapel.exists' => 'Mata pelajaran tidak tersedia.',
@@ -331,14 +331,14 @@ class KuisController extends Controller
 
         if ($validated['kategori'] === 'ulangan') {
 
-            if (!$request->waktu_mulai || !$request->waktu_selesai) {
+            if (! $request->waktu_mulai || ! $request->waktu_selesai) {
                 throw ValidationException::withMessages([
                     'waktu_mulai' => 'Waktu mulai dan waktu selesai wajib diisi untuk ulangan.',
                 ]);
             }
 
-            $waktuMulai = \Carbon\Carbon::parse($request->waktu_mulai);
-            $waktuSelesai = \Carbon\Carbon::parse($request->waktu_selesai);
+            $waktuMulai = Carbon::parse($request->waktu_mulai);
+            $waktuSelesai = Carbon::parse($request->waktu_selesai);
 
             if ($waktuMulai->lt(now())) {
                 throw ValidationException::withMessages([
@@ -355,10 +355,10 @@ class KuisController extends Controller
             $validated['waktu_mulai'] = $request->waktu_mulai;
             $validated['waktu_selesai'] = $request->waktu_selesai;
 
-        } elseif (!empty($request->waktu_mulai) || !empty($request->waktu_selesai)) {
-            if (!empty($request->waktu_mulai) && !empty($request->waktu_selesai)) {
-                $waktuMulai = \Carbon\Carbon::parse($request->waktu_mulai);
-                $waktuSelesai = \Carbon\Carbon::parse($request->waktu_selesai);
+        } elseif (! empty($request->waktu_mulai) || ! empty($request->waktu_selesai)) {
+            if (! empty($request->waktu_mulai) && ! empty($request->waktu_selesai)) {
+                $waktuMulai = Carbon::parse($request->waktu_mulai);
+                $waktuSelesai = Carbon::parse($request->waktu_selesai);
 
                 if ($waktuSelesai->lte($waktuMulai)) {
                     throw ValidationException::withMessages([
@@ -384,7 +384,7 @@ class KuisController extends Controller
         }
 
         return redirect()
-            ->route('kuis.index', ['mapel' => $kuis->id_mapel])
+            ->route('kuis.index', ['tm_mapel' => $kuis->id_mapel])
             ->with('success', 'Kuis berhasil diperbarui.');
     }
 
@@ -403,7 +403,7 @@ class KuisController extends Controller
         ]);
 
         return redirect()
-            ->route('kuis.index', ['mapel' => $idMapel])
+            ->route('kuis.index', ['tm_mapel' => $idMapel])
             ->with('success', 'Kuis berhasil diarsipkan.');
     }
 
@@ -423,7 +423,7 @@ class KuisController extends Controller
         /*
         * 2. Kuis masih aktif
         */
-        if (!$kuis->is_aktif) {
+        if (! $kuis->is_aktif) {
             return back()->withErrors([
                 'kuis' => 'Kuis yang sudah diarsipkan tidak dapat dipublikasikan.',
             ]);
@@ -522,7 +522,7 @@ class KuisController extends Controller
 
                 $jawaban = strtoupper($soal->jawaban);
 
-                if (!in_array($jawaban, ['A', 'B', 'C', 'D', 'E'])) {
+                if (! in_array($jawaban, ['A', 'B', 'C', 'D', 'E'])) {
 
                     $errors[] =
                         "Soal nomor {$nomor}: jawaban harus A, B, C, D, atau E.";
@@ -533,7 +533,7 @@ class KuisController extends Controller
                     * Jika jawaban E dipilih,
                     * opsi E harus tersedia.
                     */
-                    $opsi = 'opsi_' . strtolower($jawaban);
+                    $opsi = 'opsi_'.strtolower($jawaban);
 
                     if (empty(trim($soal->$opsi ?? ''))) {
 
@@ -569,14 +569,14 @@ class KuisController extends Controller
 
             $errors[] =
                 'Total bobot semua soal harus tepat 100. Total saat ini: '
-                . number_format($totalBobot, 2)
-                . '.';
+                .number_format($totalBobot, 2)
+                .'.';
         }
 
         /*
         * 8. Kalau ada kesalahan, jangan publish
         */
-        if (!empty($errors)) {
+        if (! empty($errors)) {
             return back()
                 ->withErrors([
                     'publish' => $errors,

@@ -51,4 +51,14 @@ class Mengerjakan extends Model
     {
         return $this->hasMany(RemedialSiswa::class, 'id_mengerjakan_asal', 'id_mengerjakan');
     }
+
+    public function jawabanSiswa()
+    {
+        return $this->hasMany(JawabanSiswa::class, 'id_mengerjakan', 'id_mengerjakan');
+    }
+
+    public function nilaiEssay()
+    {
+        return $this->hasMany(NilaiEssay::class, 'id_mengerjakan', 'id_mengerjakan');
+    }
 }

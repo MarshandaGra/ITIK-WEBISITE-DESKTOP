@@ -3,7 +3,9 @@
 namespace App\Services;
 
 use App\Models\DraftJawaban;
+use App\Models\JawabanSiswa;
 use App\Models\Mengerjakan;
+use App\Models\NilaiEssay;
 use App\Models\RemedialSiswa;
 use App\Models\SesiKuis;
 use Carbon\Carbon;
@@ -95,8 +97,13 @@ class KuisSubmissionService
                 ->get()->keyBy('id_soal');
             $totalBobot = $soal->sum(fn ($item) => (float) $item->bobot);
             $bobotBenar = 0;
+            $adaSoalEsai = $soal->contains(fn ($item): bool => $item->tipe_soal === 'esai');
 
             foreach ($soal as $item) {
+                if ($item->tipe_soal === 'esai') {
+                    continue;
+                }
+
                 $jawaban = $draft->get($item->id_soal)?->jawaban_dipilih;
                 if ($jawaban && $item->jawaban && strtoupper($jawaban) === strtoupper($item->jawaban)) {
                     $bobotBenar += (float) $item->bobot;
@@ -115,11 +122,31 @@ class KuisSubmissionService
                 'tanggal' => $waktuSelesai->toDateString(),
                 'percobaan_ke' => $sesi->percobaan_ke,
                 'status_pengerjaan' => 'final',
-                'status_validasi' => $lulusOtomatis
+                'status_validasi' => ! $adaSoalEsai && $lulusOtomatis
                     ? 'sudah divalidasi'
                     : 'belum divalidasi',
                 'id_validator' => null,
             ]);
+
+            foreach ($soal as $item) {
+                $jawabanDraft = $draft->get($item->id_soal);
+
+                if ($item->tipe_soal === 'esai') {
+                    NilaiEssay::create([
+                        'id_mengerjakan' => $hasil->id_mengerjakan,
+                        'id_soal' => $item->id_soal,
+                        'jawaban_teks' => $jawabanDraft?->jawaban_teks,
+                    ]);
+
+                    continue;
+                }
+
+                JawabanSiswa::create([
+                    'id_mengerjakan' => $hasil->id_mengerjakan,
+                    'id_soal' => $item->id_soal,
+                    'jawaban_dipilih' => $jawabanDraft?->jawaban_dipilih,
+                ]);
+            }
 
             if ($kuis->kategori === 'remedial') {
                 RemedialSiswa::where('id_kuis_remedial', $sesi->id_kuis)

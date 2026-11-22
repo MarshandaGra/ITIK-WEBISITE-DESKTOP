@@ -4,9 +4,12 @@ namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;
 use App\Models\Mengerjakan;
+use App\Models\NilaiEssay;
 use App\Models\SesiKuis;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Validation\ValidationException;
 
 class GuruNilaiController extends Controller
 {
@@ -19,6 +22,7 @@ class GuruNilaiController extends Controller
                     ->orWhere('status_validasi', '!=', 'sudah divalidasi');
             })
             ->whereNotNull('nilai')
+            ->whereDoesntHave('nilaiEssay', fn ($query) => $query->whereNull('nilai'))
             ->whereHas('kuis', function ($query): void {
                 $query->whereNotNull('kkm')
                     ->whereColumn('tm_kuis.kkm', '<=', 'tr_mengerjakan.nilai');
@@ -34,6 +38,9 @@ class GuruNilaiController extends Controller
                 'siswa:id_user,nama_lengkap,nomor_induk,kelas',
                 'validator:id_user,nama_lengkap',
                 'remedialSiswa.kuisRemedial:id_kuis,judul,deskripsi,alokasi_waktu,kkm,status_publikasi,is_aktif',
+                'jawabanSiswa.soal',
+                'nilaiEssay.soal',
+                'nilaiEssay.penilai:id_user,nama_lengkap',
             ])
             ->where('status_pengerjaan', 'final')
             ->orderBy('status_validasi')
@@ -96,6 +103,110 @@ class GuruNilaiController extends Controller
                 'siswa:id_user,nama_lengkap,nomor_induk,kelas',
                 'kuis:id_kuis,judul,kategori,kkm',
                 'validator:id_user,nama_lengkap',
+                'jawabanSiswa.soal',
+                'nilaiEssay.soal',
+                'nilaiEssay.penilai:id_user,nama_lengkap',
+            ]),
+        ]);
+    }
+
+    public function nilaiEsai(Request $request, Mengerjakan $mengerjakan): JsonResponse
+    {
+        if ($mengerjakan->status_pengerjaan !== 'final') {
+            abort(409, 'Pengerjaan ini belum final.');
+        }
+
+        if ($mengerjakan->status_validasi === 'sudah divalidasi') {
+            abort(409, 'Nilai ini sudah divalidasi.');
+        }
+
+        $validated = $request->validate([
+            'jawaban_esai' => ['required', 'array', 'min:1'],
+            'jawaban_esai.*.id_soal' => ['required', 'string', 'distinct'],
+            'jawaban_esai.*.nilai' => ['required', 'numeric', 'min:0'],
+            'jawaban_esai.*.catatan_guru' => ['nullable', 'string'],
+        ]);
+
+        $mengerjakan->loadMissing(['kuis.soal', 'jawabanSiswa', 'nilaiEssay']);
+        $soal = $mengerjakan->kuis->soal;
+        $soalEsai = $soal->where('tipe_soal', 'esai')->keyBy('id_soal');
+
+        if ($soalEsai->isEmpty()) {
+            throw ValidationException::withMessages([
+                'jawaban_esai' => ['Kuis ini tidak memiliki soal esai untuk dinilai.'],
+            ]);
+        }
+
+        $nilaiEsai = collect($validated['jawaban_esai'])->keyBy('id_soal');
+        if ($nilaiEsai->keys()->sort()->values()->all() !== $soalEsai->keys()->sort()->values()->all()) {
+            throw ValidationException::withMessages([
+                'jawaban_esai' => ['Nilai harus diberikan untuk seluruh soal esai pada kuis ini.'],
+            ]);
+        }
+
+        $jawabanSiswa = $mengerjakan->jawabanSiswa->keyBy('id_soal');
+        $nilaiEssay = $mengerjakan->nilaiEssay->keyBy('id_soal');
+        foreach ($soalEsai as $idSoal => $item) {
+            if (! $nilaiEssay->has($idSoal)) {
+                throw ValidationException::withMessages([
+                    'jawaban_esai' => ['Jawaban siswa untuk soal esai tidak ditemukan.'],
+                ]);
+            }
+
+            if ((float) $nilaiEsai->get($idSoal)['nilai'] > (float) $item->bobot) {
+                throw ValidationException::withMessages([
+                    'jawaban_esai' => ["Nilai soal {$idSoal} tidak boleh melebihi bobot soal."],
+                ]);
+            }
+        }
+
+        $hasil = DB::transaction(function () use ($mengerjakan, $soal, $jawabanSiswa, $nilaiEssay, $nilaiEsai, $request): Mengerjakan {
+            $bobotBenar = 0.0;
+
+            foreach ($soal as $item) {
+                if ($item->tipe_soal === 'esai') {
+                    $nilaiJawaban = $nilaiEssay->get($item->id_soal);
+                    $nilai = (float) $nilaiEsai->get($item->id_soal)['nilai'];
+                    $nilaiJawaban->update([
+                        'nilai' => $nilai,
+                        'catatan_guru' => $nilaiEsai->get($item->id_soal)['catatan_guru'] ?? null,
+                        'id_penilai' => $request->user()->id_user,
+                        'dinilai_at' => now(),
+                    ]);
+                    $bobotBenar += $nilai;
+
+                    continue;
+                }
+
+                $jawaban = $jawabanSiswa->get($item->id_soal)?->jawaban_dipilih;
+                if ($jawaban && strtoupper($jawaban) === strtoupper((string) $item->jawaban)) {
+                    $bobotBenar += (float) $item->bobot;
+                }
+            }
+
+            $totalBobot = (float) $soal->sum('bobot');
+            $nilaiAkhir = $totalBobot > 0
+                ? round(($bobotBenar / $totalBobot) * 100, 2)
+                : 0;
+            $lulusOtomatis = $mengerjakan->kuis->kkm !== null
+                && $nilaiAkhir >= (float) $mengerjakan->kuis->kkm;
+
+            $mengerjakan->update([
+                'nilai' => $nilaiAkhir,
+                'status_validasi' => $lulusOtomatis ? 'sudah divalidasi' : 'belum divalidasi',
+                'id_validator' => null,
+            ]);
+
+            return $mengerjakan->fresh();
+        });
+
+        return response()->json([
+            'message' => 'Nilai soal esai berhasil disimpan.',
+            'data' => $hasil->load([
+                'kuis',
+                'jawabanSiswa.soal',
+                'nilaiEssay.soal',
+                'nilaiEssay.penilai',
             ]),
         ]);
     }
@@ -109,6 +220,13 @@ class GuruNilaiController extends Controller
         if ($mengerjakan->status_validasi === 'sudah divalidasi') {
             abort(409, 'Nilai ini sudah divalidasi.');
         }
+
+        $adaEsaiBelumDinilai = NilaiEssay::query()
+            ->where('id_mengerjakan', $mengerjakan->id_mengerjakan)
+            ->whereNull('nilai')
+            ->exists();
+
+        abort_if($adaEsaiBelumDinilai, 409, 'Nilai seluruh soal esai harus diisi sebelum validasi.');
 
         $mengerjakan->loadMissing('kuis:id_kuis,kkm');
         if (

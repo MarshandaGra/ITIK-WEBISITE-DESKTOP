@@ -49,7 +49,7 @@ class MateriController extends Controller
     public function store(Request $request)
     {
         $validated = $request->validate([
-            'id_mapel' => ['required', 'string', Rule::exists('mapel', 'id_mapel')->where('is_aktif', 1)],
+            'id_mapel' => ['required', 'string', Rule::exists((new Mapel)->getTable(), 'id_mapel')->where('is_aktif', 1)],
             'judul' => 'required|string|max:150',
             'bab' => 'nullable|string|max:50',
             'kelas' => 'nullable|string|max:50',
@@ -77,7 +77,7 @@ class MateriController extends Controller
                 ->with('error', 'Materi dengan kelas, bab, dan judul tersebut sudah ada.');
         }
 
-        $validated['id_materi'] = $this->idBerikutnya('materi', 'id_materi', 'M');
+        $validated['id_materi'] = $this->idBerikutnya((new Materi)->getTable(), 'id_materi', 'M');
 
         $validated['id_user'] = Auth::user()->id_user;
 
@@ -107,7 +107,7 @@ class MateriController extends Controller
     {
         $materi = Materi::findOrFail($id);
         $mapel = Mapel::where(fn ($q) => $q->where('is_aktif', 1)
-                ->orWhere('id_mapel', $materi->id_mapel))
+            ->orWhere('id_mapel', $materi->id_mapel))
             ->orderBy('nama_mapel')
             ->get();
 
@@ -119,7 +119,7 @@ class MateriController extends Controller
         $materi = Materi::findOrFail($id);
 
         $validated = $request->validate([
-            'id_mapel' => ['required', 'string', Rule::exists('mapel', 'id_mapel')
+            'id_mapel' => ['required', 'string', Rule::exists((new Mapel)->getTable(), 'id_mapel')
                 ->where(fn ($q) => $q->where('is_aktif', 1)->orWhere('id_mapel', $materi->id_mapel))],
             'judul' => 'required|string|max:150',
             'bab' => 'nullable|string|max:50',

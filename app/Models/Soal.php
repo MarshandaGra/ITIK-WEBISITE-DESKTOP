@@ -3,6 +3,7 @@
 namespace App\Models;
 
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Support\Facades\Storage;
 
 class Soal extends Model
 {
@@ -20,6 +21,7 @@ class Soal extends Model
         'id_soal',
         'id_kuis',
         'pertanyaan',
+        'gambar_path',
         'opsi_a',
         'opsi_b',
         'opsi_c',
@@ -34,6 +36,8 @@ class Soal extends Model
         'bobot' => 'decimal:2',
     ];
 
+    protected $appends = ['gambar_url', 'tipe_soal'];
+
     public function kuis()
     {
         return $this->belongsTo(
@@ -41,5 +45,20 @@ class Soal extends Model
             'id_kuis',
             'id_kuis'
         );
+    }
+
+    public function getGambarUrlAttribute(): ?string
+    {
+        return $this->gambar_path
+            ? Storage::disk('public')->url($this->gambar_path)
+            : null;
+    }
+
+    public function getTipeSoalAttribute(): string
+    {
+        return collect(['opsi_a', 'opsi_b', 'opsi_c', 'opsi_d'])
+            ->every(fn (string $option): bool => blank($this->getAttribute($option)))
+            ? 'esai'
+            : 'pilihan_ganda';
     }
 }

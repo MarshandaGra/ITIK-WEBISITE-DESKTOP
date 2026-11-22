@@ -37,6 +37,8 @@ Route::middleware('auth:sanctum')->group(function (): void {
     Route::middleware('role:guru')->prefix('guru')->group(function (): void {
         Route::get('/mapel', [GuruMateriController::class, 'mapel'])
             ->name('guru.mapel.index');
+        Route::get('/tahun-ajaran/aktif', [GuruKuisController::class, 'tahunAjaranAktif'])
+            ->name('guru.tahun-ajaran.aktif');
         Route::apiResource('materi', GuruMateriController::class)
             ->names('guru.materi');
         Route::apiResource('kuis', GuruKuisController::class)
@@ -57,6 +59,8 @@ Route::middleware('auth:sanctum')->group(function (): void {
             ->name('guru.nilai.index');
         Route::get('/nilai/{mengerjakan}', [GuruNilaiController::class, 'show'])
             ->name('guru.nilai.show');
+        Route::patch('/nilai/{mengerjakan}/jawaban-esai', [GuruNilaiController::class, 'nilaiEsai'])
+            ->name('guru.nilai.jawaban-esai');
         Route::patch('/nilai/{mengerjakan}/validasi', [GuruNilaiController::class, 'validasi'])
             ->name('guru.nilai.validasi');
 

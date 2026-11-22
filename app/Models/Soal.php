@@ -20,6 +20,7 @@ class Soal extends Model
     protected $fillable = [
         'id_soal',
         'id_kuis',
+        'tipe',
         'pertanyaan',
         'gambar_path',
         'opsi_a',

@@ -6,9 +6,13 @@ use Illuminate\Database\Eloquent\Model;
 
 class NilaiEssay extends Model
 {
-    protected $table = 'tr_nilai_essay';
+    protected $table = 'nilai_essay';
 
     protected $primaryKey = 'id_nilai_essay';
+
+    public $incrementing = true;
+
+    protected $keyType = 'int';
 
     public $timestamps = false;
 

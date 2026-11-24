@@ -156,7 +156,7 @@ class ApiTest extends TestCase
             ->assertJsonPath('data.email', 'new@example.test')
             ->assertJsonPath('data.role', 'siswa');
 
-        $this->assertDatabaseHas('user', [
+        $this->assertDatabaseHas('tm_user', [
             'id_user' => $user->id_user,
             'nama_lengkap' => 'Nama Baru',
             'email' => 'new@example.test',
@@ -172,7 +172,10 @@ class ApiTest extends TestCase
 
         $this->actingAs($user, 'sanctum')
             ->post('/api/me/photo', [
-                'foto' => UploadedFile::fake()->image('profil.png'),
+                'foto' => UploadedFile::fake()->createWithContent(
+                    'profil.png',
+                    base64_decode('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=')
+                ),
             ], ['Accept' => 'application/json'])
             ->assertOk()
             ->assertJsonPath('message', 'Foto profil berhasil diperbarui.')

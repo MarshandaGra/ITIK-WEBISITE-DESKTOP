@@ -14,9 +14,7 @@ use Illuminate\Validation\ValidationException;
 
 class KuisEssayGradingService
 {
-    public function __construct(private KuisPenilaianService $penilaian)
-    {
-    }
+    public function __construct(private KuisPenilaianService $penilaian) {}
 
     public function nilaiEssay(Mengerjakan $pengerjaan, Soal $soal, User $guru, array $input): Mengerjakan
     {
@@ -32,10 +30,8 @@ class KuisEssayGradingService
                 ]);
             }
 
-            $soal = $kuis->soal()
-                ->whereKey($soal->getKey())
-                ->where('tipe', 'essay')
-                ->firstOrFail();
+            $soal = $kuis->soal()->whereKey($soal->getKey())->firstOrFail();
+            abort_unless($soal->tipe_soal === 'esai', 404);
 
             $validated = Validator::make($input, [
                 'nilai' => ['required', 'numeric', 'decimal:0,2', 'min:0', 'max:'.$soal->bobot],

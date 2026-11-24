@@ -7,7 +7,6 @@ use App\Models\Kelas;
 use App\Models\Mapel;
 use App\Models\TahunAjaran;
 use App\Models\User;
-use Illuminate\Support\Facades\DB;
 
 class DashboardController extends Controller
 {
@@ -31,12 +30,8 @@ class DashboardController extends Controller
         $siswaTanpaKelas = $tahunAktif
             ? User::siswa()
                 ->aktif()
-                ->whereNotExists(function ($query) use ($tahunAktif) {
-                    $query->select(DB::raw(1))
-                        ->from('anggota_kelas')
-                        ->join('kelas', 'kelas.id_kelas', '=', 'anggota_kelas.id_kelas')
-                        ->whereColumn('anggota_kelas.id_user', 'user.id_user')
-                        ->where('kelas.id_tahun_ajaran', $tahunAktif->id_tahun_ajaran);
+                ->whereDoesntHave('kelasDiikuti', function ($query) use ($tahunAktif) {
+                    $query->where('tm_kelas.id_tahun_ajaran', $tahunAktif->id_tahun_ajaran);
                 })
                 ->count()
             : 0;

@@ -2,9 +2,9 @@
 
 namespace App\Models;
 
-
-use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Database\Eloquent\Model;
+use Illuminate\Support\Facades\Schema;
 
 class Mengerjakan extends Model
 {
@@ -62,5 +62,43 @@ class Mengerjakan extends Model
     public function nilaiEssay()
     {
         return $this->hasMany(NilaiEssay::class, 'id_mengerjakan', 'id_mengerjakan');
+    }
+
+    public function scopeDikelolaOlehGuru(Builder $query, User $guru): Builder
+    {
+        return $query->where(function (Builder $query) use ($guru): void {
+            $query->whereHas('kuis', fn (Builder $kuis): Builder => $kuis->where('id_user', $guru->id_user));
+
+            if (! Schema::hasTable((new Pengajaran)->getTable())) {
+                return;
+            }
+
+            $query->orWhereHas(
+                'kuis.mapel.pengajaran',
+                fn (Builder $pengajaran): Builder => $pengajaran
+                    ->where('id_user', $guru->id_user)
+                    ->whereNull('id_kelas')
+            );
+            $query->orWhereHas('kuis.mapel.kelas', function (Builder $kelas) use ($guru): void {
+                $kelas->whereHas(
+                    'pengajaran',
+                    fn (Builder $pengajaran): Builder => $pengajaran->where('id_user', $guru->id_user)
+                )->whereHas(
+                    'siswa',
+                    fn (Builder $siswa): Builder => $siswa->whereColumn(
+                        'tm_user.id_user',
+                        'tr_mengerjakan.id_user'
+                    )
+                );
+            });
+        });
+    }
+
+    public function dikelolaOleh(User $guru): bool
+    {
+        return static::query()
+            ->whereKey($this->getKey())
+            ->dikelolaOlehGuru($guru)
+            ->exists();
     }
 }

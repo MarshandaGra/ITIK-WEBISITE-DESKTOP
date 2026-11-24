@@ -4,6 +4,8 @@ namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;
 use App\Models\Mengerjakan;
+use App\Models\NilaiEssay;
+use App\Models\SesiKuis;
 use App\Models\Soal;
 use App\Services\KuisEssayGradingService;
 use Illuminate\Http\JsonResponse;
@@ -127,7 +129,7 @@ class GuruNilaiController extends Controller
             abort(409, 'Pengerjaan ini belum final.');
         }
 
-        if ($mengerjakan->status_validasi !== 'belum divalidasi') {
+        if (! in_array($mengerjakan->status_validasi, ['belum divalidasi', 'menunggu penilaian'], true)) {
             abort(409, 'Nilai ini tidak menunggu validasi.');
         }
 
@@ -222,20 +224,6 @@ class GuruNilaiController extends Controller
         ]);
     }
 
-    public function nilaiEssay(
-        Request $request,
-        Mengerjakan $mengerjakan,
-        Soal $soal,
-        KuisEssayGradingService $penilaian
-    ): JsonResponse {
-        $hasil = $penilaian->nilaiEssay($mengerjakan, $soal, $request->user(), $request->all());
-
-        return response()->json([
-            'message' => 'Penilaian essay berhasil disimpan.',
-            'data' => $hasil->load('validator:id_user,nama_lengkap'),
-        ]);
-    }
-
     public function validasi(Request $request, Mengerjakan $mengerjakan): JsonResponse
     {
         abort_unless($mengerjakan->dikelolaOleh($request->user()), 403);
@@ -244,7 +232,7 @@ class GuruNilaiController extends Controller
             abort(409, 'Pengerjaan ini belum final.');
         }
 
-        if ($mengerjakan->status_validasi !== 'belum divalidasi') {
+        if (! in_array($mengerjakan->status_validasi, ['belum divalidasi', 'menunggu penilaian'], true)) {
             abort(409, 'Nilai ini tidak menunggu validasi.');
         }
 

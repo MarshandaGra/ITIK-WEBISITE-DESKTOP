@@ -3,6 +3,7 @@
 namespace App\Http\Controllers;
 
 use App\Models\Kuis;
+use App\Models\User;
 use Illuminate\Support\Facades\DB;
 
 class DashboardController extends Controller
@@ -11,9 +12,7 @@ class DashboardController extends Controller
     {
         Kuis::sinkronisasiStatus();
 
-        $jumlahSiswa = DB::table('tm_user')
-            ->where('role', 'siswa')
-            ->count();
+        $jumlahSiswa = User::siswa()->count();
 
         $jumlahMateri = DB::table('tm_materi')
             ->count();

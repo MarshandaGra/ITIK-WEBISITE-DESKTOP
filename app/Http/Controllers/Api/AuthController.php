@@ -38,9 +38,9 @@ class AuthController extends Controller
             $this->throwLoginError('Akun Administrator silakan masuk melalui halaman login khusus Admin.');
         }
 
-        // if ($user->status !== 'aktif') {
-        //     $this->throwLoginError('Akun Anda sudah tidak aktif. Hubungi admin sekolah.');
-        // }
+        if ($user->status !== 'aktif') {
+            $this->throwLoginError('Akun Anda sudah tidak aktif. Hubungi admin sekolah.');
+        }
 
         $token = $user->createToken('flutter-mobile');
 
@@ -59,40 +59,83 @@ class AuthController extends Controller
         ]);
     }
 
-    // public function updateProfile(Request $request): JsonResponse
-    // {
-    //     /** @var User $user */
-    //     $user = $request->user();
+    public function updateProfile(Request $request): JsonResponse
+    {
+        /** @var User $user */
+        $user = $request->user();
 
-    //     $validated = $request->validate([
-    //         'nama_lengkap' => ['sometimes', 'required', 'string', 'max:100'],
-    //         'email' => [
-    //             'sometimes',
-    //             'nullable',
-    //             'email',
-    //             'max:100',
-    //             Rule::unique('user', 'email')->ignore($user->id_user, 'id_user'),
-    //         ],
-    //     ], [
-    //         'nama_lengkap.required' => 'Nama lengkap wajib diisi.',
-    //         'email.email' => 'Format email tidak valid.',
-    //         'email.unique' => 'Email sudah digunakan akun lain.',
-    //     ]);
+        $validated = $request->validate([
+            'nama_lengkap' => ['sometimes', 'required', 'string', 'max:100'],
+            'email' => [
+                'sometimes',
+                'nullable',
+                'email',
+                'max:100',
+                Rule::unique((new User)->getTable(), 'email')->ignore($user->id_user, 'id_user'),
+            ],
+        ], [
+            'nama_lengkap.required' => 'Nama lengkap wajib diisi.',
+            'email.email' => 'Format email tidak valid.',
+            'email.unique' => 'Email sudah digunakan akun lain.',
+        ]);
 
-    //     if ($validated === []) {
-    //         throw ValidationException::withMessages([
-    //             'profile' => ['Isi minimal satu data profil untuk diperbarui.'],
-    //         ]);
-    //     }
+        if ($validated === []) {
+            throw ValidationException::withMessages([
+                'profile' => ['Isi minimal satu data profil untuk diperbarui.'],
+            ]);
+        }
 
-    //     $user->update($validated);
+        $user->update($validated);
 
-    //     return response()->json([
-    //         'message' => 'Profil berhasil diperbarui.',
-    //         'data' => $this->userPayload($user->fresh()),
-    //     ]);
-    // }
+        return response()->json([
+            'message' => 'Profil berhasil diperbarui.',
+            'data' => $this->userPayload($user->fresh()),
+        ]);
+    }
 
+    public function updatePhoto(Request $request): JsonResponse
+    {
+        /** @var User $user */
+        $user = $request->user();
+        $validated = $request->validate([
+            'foto' => ['required', 'image', 'mimes:jpg,jpeg,png,webp', 'max:5120'],
+        ]);
+
+        $disk = Storage::disk('public');
+        $extension = $validated['foto']->extension();
+        $newPath = 'profile/'.hash('sha256', $user->id_user).'.'.$extension;
+        $oldPath = $this->profilePhotoPath($user);
+        $storedPath = $validated['foto']->storeAs('profile', basename($newPath), 'public');
+
+        if ($storedPath === false) {
+            throw new RuntimeException('Foto profil gagal disimpan.');
+        }
+
+        if ($oldPath !== null && $oldPath !== $newPath && ! $disk->delete($oldPath)) {
+            throw new RuntimeException('Foto profil lama gagal dihapus.');
+        }
+
+        return response()->json([
+            'message' => 'Foto profil berhasil diperbarui.',
+            'data' => $this->userPayload($user->fresh()),
+        ]);
+    }
+
+    public function deletePhoto(Request $request): JsonResponse
+    {
+        /** @var User $user */
+        $user = $request->user();
+        $path = $this->profilePhotoPath($user);
+
+        if ($path !== null && ! Storage::disk('public')->delete($path)) {
+            throw new RuntimeException('Foto profil gagal dihapus.');
+        }
+
+        return response()->json([
+            'message' => 'Foto profil berhasil dihapus.',
+            'data' => $this->userPayload($user),
+        ]);
+    }
 
     public function updatePassword(Request $request): JsonResponse
     {
@@ -157,9 +200,34 @@ class AuthController extends Controller
             'kelas' => $user->kelas,
             'email' => $user->email,
             'wajib_ganti_password' => $user->wajib_ganti_password,
+            'foto_url' => $this->profilePhotoUrl($user),
         ];
     }
 
+    private function profilePhotoPath(User $user): ?string
+    {
+        $disk = Storage::disk('public');
+        $filename = hash('sha256', $user->id_user);
+
+        foreach (['jpg', 'jpeg', 'png', 'webp'] as $extension) {
+            $path = "profile/{$filename}.{$extension}";
+            if ($disk->exists($path)) {
+                return $path;
+            }
+        }
+
+        return null;
+    }
+
+    private function profilePhotoUrl(User $user): ?string
+    {
+        $disk = Storage::disk('public');
+        $path = $this->profilePhotoPath($user);
+
+        return $path === null
+            ? null
+            : $disk->url($path).'?v='.$disk->lastModified($path);
+    }
 
     private function throwLoginError(string $message): never
     {

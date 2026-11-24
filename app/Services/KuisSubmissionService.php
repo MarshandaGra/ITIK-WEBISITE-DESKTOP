@@ -4,7 +4,6 @@ namespace App\Services;
 
 use App\Models\DraftJawaban;
 use App\Models\Kuis;
-use App\Models\JawabanSiswa;
 use App\Models\Mengerjakan;
 use App\Models\NilaiEssay;
 use App\Models\RemedialSiswa;
@@ -14,9 +13,7 @@ use Illuminate\Support\Facades\DB;
 
 class KuisSubmissionService
 {
-    public function __construct(private KuisPenilaianService $penilaian)
-    {
-    }
+    public function __construct(private KuisPenilaianService $penilaian) {}
 
     public function sesiAktif(string $idKuis, string $idUser): ?SesiKuis
     {
@@ -102,11 +99,10 @@ class KuisSubmissionService
                 ->where('id_user', $sesi->id_user)
                 ->get()->keyBy('id_soal');
             $nilai = $this->penilaian->hitung($soal, $draft, collect());
-
-            $nilai = $totalBobot > 0
-                ? round(($bobotBenar / $totalBobot) * 100, 2)
-                : 0;
-            $lulusOtomatis = $kuis->kkm !== null && $nilai >= (float) $kuis->kkm;
+            $adaSoalEsai = $soal->contains(fn ($item): bool => $item->tipe_soal === 'esai');
+            $lulusOtomatis = $nilai !== null
+                && $kuis->kkm !== null
+                && $nilai >= (float) $kuis->kkm;
 
             $hasil = Mengerjakan::create([
                 'id_kuis' => $sesi->id_kuis,
@@ -115,11 +111,13 @@ class KuisSubmissionService
                 'tanggal' => $waktuSelesai->toDateString(),
                 'percobaan_ke' => $sesi->percobaan_ke,
                 'status_pengerjaan' => 'final',
-                'status_validasi' => $nilai === null ? 'menunggu penilaian' : 'sudah divalidasi',
-                'id_validator' => $nilai === null ? null : ($kuis->id_user ?? null),
+                'status_validasi' => $nilai === null
+                    ? 'menunggu penilaian'
+                    : (! $adaSoalEsai && $lulusOtomatis ? 'sudah divalidasi' : 'belum divalidasi'),
+                'id_validator' => null,
             ]);
 
-            foreach ($soal->where('tipe', 'essay') as $item) {
+            foreach ($soal->filter(fn ($item): bool => $item->tipe_soal === 'esai') as $item) {
                 NilaiEssay::create([
                     'id_mengerjakan' => $hasil->id_mengerjakan,
                     'id_soal' => $item->id_soal,

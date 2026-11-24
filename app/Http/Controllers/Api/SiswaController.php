@@ -14,6 +14,7 @@ use App\Models\RemedialSiswa;
 use App\Models\SesiKuis;
 use App\Models\Soal;
 use App\Models\User;
+use App\Services\KuisPenilaianService;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -317,12 +318,12 @@ class SiswaController extends Controller
         ]);
     }
 
-    public function submitKuis(Request $request, Kuis $kuis): JsonResponse
+    public function submitKuis(Request $request, Kuis $kuis, KuisPenilaianService $penilaian): JsonResponse
     {
         $user = $request->user();
         $this->ensureKuisIsAvailable($kuis, $user);
 
-        $hasil = DB::transaction(function () use ($kuis, $user): ?Mengerjakan {
+        $hasil = DB::transaction(function () use ($kuis, $user, $penilaian): ?Mengerjakan {
             $sesi = SesiKuis::query()
                 ->where('id_kuis', $kuis->id_kuis)
                 ->where('id_user', $user->id_user)
@@ -349,26 +350,11 @@ class SiswaController extends Controller
                 ->get()
                 ->keyBy('id_soal');
 
-            $totalBobot = $soal->sum(fn (Soal $item): float => (float) $item->bobot);
-            $bobotBenar = 0.0;
             $adaSoalEsai = $soal->contains(fn (Soal $item): bool => $item->tipe_soal === 'esai');
-
-            foreach ($soal as $item) {
-                if ($item->tipe_soal === 'esai') {
-                    continue;
-                }
-
-                $jawabanSiswa = $draftJawaban->get($item->id_soal)?->jawaban_dipilih;
-
-                if ($jawabanSiswa && strtoupper($jawabanSiswa) === strtoupper($item->jawaban)) {
-                    $bobotBenar += (float) $item->bobot;
-                }
-            }
-
-            $nilai = $totalBobot > 0
-                ? round(($bobotBenar / $totalBobot) * 100, 2)
-                : 0;
-            $lulusOtomatis = $kuis->kkm !== null && $nilai >= (float) $kuis->kkm;
+            $nilai = $penilaian->hitung($soal, $draftJawaban, collect());
+            $lulusOtomatis = $nilai !== null
+                && $kuis->kkm !== null
+                && $nilai >= (float) $kuis->kkm;
 
             $hasil = Mengerjakan::create([
                 'id_kuis' => $kuis->id_kuis,
@@ -377,9 +363,9 @@ class SiswaController extends Controller
                 'tanggal' => now()->toDateString(),
                 'percobaan_ke' => $sesi->percobaan_ke,
                 'status_pengerjaan' => 'final',
-                'status_validasi' => ! $adaSoalEsai && $lulusOtomatis
-                    ? 'sudah divalidasi'
-                    : 'belum divalidasi',
+                'status_validasi' => $nilai === null
+                    ? 'menunggu penilaian'
+                    : (! $adaSoalEsai && $lulusOtomatis ? 'sudah divalidasi' : 'belum divalidasi'),
                 'id_validator' => null,
             ]);
 
@@ -467,6 +453,79 @@ class SiswaController extends Controller
             ->paginate(20);
 
         return response()->json($nilai);
+    }
+
+    public function evaluasiNilai(Request $request, Mengerjakan $mengerjakan): JsonResponse
+    {
+        abort_unless(
+            $mengerjakan->id_user === $request->user()->id_user &&
+                $mengerjakan->status_pengerjaan === 'final',
+            404
+        );
+
+        $kuis = $mengerjakan->kuis;
+        abort_if($kuis === null, 404);
+
+        $lulus = $mengerjakan->nilai !== null &&
+            $kuis->kkm !== null &&
+            (float) $mengerjakan->nilai >= (float) $kuis->kkm;
+        $tampilJawaban = $kuis->tampil_jawaban ?? 'setelah_submit';
+        $tampilEvaluasi = match ($tampilJawaban) {
+            'tidak' => false,
+            'setelah_kkm' => $lulus,
+            default => true,
+        };
+
+        if (! $tampilEvaluasi) {
+            return response()->json([
+                'data' => [
+                    'tampil_evaluasi' => false,
+                    'soal' => [],
+                ],
+            ]);
+        }
+
+        $jawabanPilihan = $mengerjakan->jawabanSiswa()
+            ->get()
+            ->keyBy('id_soal');
+        $jawabanEsai = $mengerjakan->nilaiEssay()
+            ->get()
+            ->keyBy('id_soal');
+
+        $soal = $kuis->soal()
+            ->orderBy('id_soal')
+            ->get()
+            ->map(function (Soal $item) use ($jawabanPilihan, $jawabanEsai): array {
+                $esai = $item->tipe_soal === 'esai';
+                $jawaban = $esai
+                    ? $jawabanEsai->get($item->id_soal)
+                    : $jawabanPilihan->get($item->id_soal);
+
+                return [
+                    'id_soal' => $item->id_soal,
+                    'pertanyaan' => $item->pertanyaan,
+                    'gambar_url' => $item->gambar_url,
+                    'tipe_soal' => $item->tipe_soal,
+                    'opsi_a' => $esai ? null : $item->opsi_a,
+                    'opsi_b' => $esai ? null : $item->opsi_b,
+                    'opsi_c' => $esai ? null : $item->opsi_c,
+                    'opsi_d' => $esai ? null : $item->opsi_d,
+                    'opsi_e' => $esai ? null : $item->opsi_e,
+                    'jawaban_benar' => $esai ? null : $item->jawaban,
+                    'jawaban_dipilih' => $esai ? null : $jawaban?->jawaban_dipilih,
+                    'jawaban_teks' => $esai ? $jawaban?->jawaban_teks : null,
+                    'nilai_essay' => $esai ? $jawaban?->nilai : null,
+                    'catatan_guru' => $esai ? $jawaban?->catatan_guru : null,
+                    'bobot' => $item->bobot,
+                ];
+            });
+
+        return response()->json([
+            'data' => [
+                'tampil_evaluasi' => true,
+                'soal' => $soal,
+            ],
+        ]);
     }
 
     public function remedial(Request $request): JsonResponse

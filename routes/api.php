@@ -5,11 +5,16 @@ use App\Http\Controllers\Api\GuruKuisController;
 use App\Http\Controllers\Api\GuruMateriController;
 use App\Http\Controllers\Api\GuruNilaiController;
 use App\Http\Controllers\Api\GuruRemedialController;
+use App\Http\Controllers\Api\QuestionImageController;
 use App\Http\Controllers\Api\SiswaController;
 use Illuminate\Support\Facades\Route;
 
 Route::post('/login', [AuthController::class, 'login'])
     ->middleware('throttle:5,1');
+
+Route::get('/storage/soal/{filename}', [QuestionImageController::class, 'show'])
+    ->where('filename', '[A-Za-z0-9_-]+\.(?:jpg|jpeg|png|webp)')
+    ->name('api.question-images.show');
 
 Route::middleware('auth:sanctum')->group(function (): void {
     Route::get('/me', [AuthController::class, 'me']);
@@ -27,6 +32,7 @@ Route::middleware('auth:sanctum')->group(function (): void {
 
         Route::get('/kuis', [SiswaController::class, 'kuis']);
         Route::get('/nilai', [SiswaController::class, 'nilai']);
+        Route::get('/nilai/{mengerjakan}/evaluasi', [SiswaController::class, 'evaluasiNilai']);
         Route::get('/remedial', [SiswaController::class, 'remedial']);
         Route::get('/kuis/{kuis}', [SiswaController::class, 'detailKuis']);
         Route::post('/kuis/{kuis}/mulai', [SiswaController::class, 'mulaiKuis']);
@@ -74,15 +80,6 @@ Route::middleware('auth:sanctum')->group(function (): void {
             ->name('guru.remedial.tugaskan');
         Route::get('/remedial/{remedial}', [GuruRemedialController::class, 'show'])
             ->name('guru.remedial.show');
-        Route::post('/kuis/{kuis}/publish', [GuruKuisController::class, 'publish']);
-        Route::get('/nilai', [GuruNilaiController::class, 'index']);
-        Route::get('/nilai/{mengerjakan}', [GuruNilaiController::class, 'show']);
         Route::post('/nilai/{mengerjakan}/essay/{soal}', [GuruNilaiController::class, 'nilaiEssay']);
-        Route::patch('/nilai/{mengerjakan}/validasi', [GuruNilaiController::class, 'validasi']);
-        Route::get('/remedial', [GuruRemedialController::class, 'index']);
-        Route::post('/remedial', [GuruRemedialController::class, 'store']);
-        Route::get('/remedial/{remedial}/siswa', [GuruRemedialController::class, 'siswa']);
-        Route::get('/remedial/{remedial}', [GuruRemedialController::class, 'show']);
-        Route::post('/remedial/{remedial}/tugaskan', [GuruRemedialController::class, 'tugaskan']);
     });
 });

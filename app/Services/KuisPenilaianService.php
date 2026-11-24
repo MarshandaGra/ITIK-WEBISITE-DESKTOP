@@ -15,7 +15,7 @@ class KuisPenilaianService
         $skor = 0.0;
 
         foreach ($soal as $item) {
-            if ($item->tipe === 'essay') {
+            if ($item->tipe_soal === 'esai') {
                 $nilai = $nilaiEssay->get($item->id_soal)?->nilai;
 
                 if ($nilai === null) {

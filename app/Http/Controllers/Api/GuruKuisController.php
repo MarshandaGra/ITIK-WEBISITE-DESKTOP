@@ -411,8 +411,13 @@ class GuruKuisController extends Controller
             'waktu_mulai' => ['required_if:kategori,ulangan', 'nullable', 'date'],
             'waktu_selesai' => ['required_if:kategori,ulangan', 'nullable', 'date'],
             'materi' => ['nullable', 'array'],
-            'materi.*' => ['string', 'exists:tm_materi,id_materi'],
-            'id_kuis_asal' => ['required_if:kategori,remedial', 'nullable', 'string', 'exists:kuis,id_kuis'],
+            'materi.*' => ['string', Rule::exists((new Materi)->getTable(), 'id_materi')],
+            'id_kuis_asal' => [
+                'required_if:kategori,remedial',
+                'nullable',
+                'string',
+                Rule::exists((new Kuis)->getTable(), 'id_kuis'),
+            ],
         ]);
 
         $materiIds = $validated['materi'] ?? [];
@@ -483,12 +488,12 @@ class GuruKuisController extends Controller
         $validated = $request->validate([
             'pertanyaan' => ['required', 'string'],
             'tipe_soal' => ['prohibited'],
-            'opsi_a' => [$isPilihanGanda ? 'required' : 'prohibited', 'string', 'max:255'],
-            'opsi_b' => [$isPilihanGanda ? 'required' : 'prohibited', 'string', 'max:255'],
-            'opsi_c' => [$isPilihanGanda ? 'required' : 'prohibited', 'string', 'max:255'],
-            'opsi_d' => [$isPilihanGanda ? 'required' : 'prohibited', 'string', 'max:255'],
-            'opsi_e' => [$isPilihanGanda ? 'nullable' : 'prohibited', 'string', 'max:255'],
-            'jawaban' => [$isPilihanGanda ? 'required' : 'prohibited', Rule::in(['A', 'B', 'C', 'D', 'E'])],
+            'opsi_a' => $isPilihanGanda ? ['required', 'string', 'max:255'] : ['prohibited'],
+            'opsi_b' => $isPilihanGanda ? ['required', 'string', 'max:255'] : ['prohibited'],
+            'opsi_c' => $isPilihanGanda ? ['required', 'string', 'max:255'] : ['prohibited'],
+            'opsi_d' => $isPilihanGanda ? ['required', 'string', 'max:255'] : ['prohibited'],
+            'opsi_e' => $isPilihanGanda ? ['nullable', 'string', 'max:255'] : ['prohibited'],
+            'jawaban' => $isPilihanGanda ? ['required', Rule::in(['A', 'B', 'C', 'D', 'E'])] : ['prohibited'],
             'bobot' => ['required', 'numeric', 'min:0.01', 'max:100'],
             'gambar' => ['nullable', 'image', 'mimes:jpeg,png,webp', 'max:5120'],
         ]);

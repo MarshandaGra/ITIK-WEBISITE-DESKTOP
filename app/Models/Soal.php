@@ -3,7 +3,6 @@
 namespace App\Models;
 
 use Illuminate\Database\Eloquent\Model;
-use Illuminate\Support\Facades\Storage;
 
 class Soal extends Model
 {
@@ -51,7 +50,9 @@ class Soal extends Model
     public function getGambarUrlAttribute(): ?string
     {
         return $this->gambar_path
-            ? Storage::disk('public')->url($this->gambar_path)
+            ? route('api.question-images.show', [
+                'filename' => basename($this->gambar_path),
+            ])
             : null;
     }
 

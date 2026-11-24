@@ -11,6 +11,7 @@ use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Validation\Rule;
 use Illuminate\Validation\ValidationException;
 
 class GuruRemedialController extends Controller
@@ -30,7 +31,7 @@ class GuruRemedialController extends Controller
         $validated = $request->validate([
             'judul' => ['required', 'string', 'max:150'],
             'deskripsi' => ['nullable', 'string'],
-            'id_kuis_asal' => ['required', 'string', 'exists:kuis,id_kuis'],
+            'id_kuis_asal' => ['required', 'string', Rule::exists((new Kuis)->getTable(), 'id_kuis')],
             'alokasi_waktu' => ['nullable', 'integer', 'min:1', 'max:300'],
             'kkm' => ['nullable', 'numeric', 'min:0', 'max:100'],
         ]);
@@ -51,12 +52,15 @@ class GuruRemedialController extends Controller
 
         $idKuis = $this->nextKuisId();
 
-        $remedial = DB::transaction(function () use ($validated, $request, $idKuis): Remedial {
+        $remedial = DB::transaction(function () use ($validated, $request, $idKuis, $kuisAsal): Remedial {
             $kuisRemedial = Kuis::create([
                 'id_kuis' => $idKuis,
                 'judul' => $validated['judul'],
                 'deskripsi' => $validated['deskripsi'] ?? null,
                 'kategori' => 'remedial',
+                'tingkat_kesulitan' => $kuisAsal->tingkat_kesulitan,
+                'id_mapel' => $kuisAsal->id_mapel,
+                'id_tahun_ajaran' => $kuisAsal->id_tahun_ajaran,
                 'alokasi_waktu' => $validated['alokasi_waktu'] ?? null,
                 'kkm' => $validated['kkm'] ?? null,
                 'waktu_mulai' => null,
@@ -125,7 +129,12 @@ class GuruRemedialController extends Controller
     {
         $validated = $request->validate([
             'id_mengerjakan' => ['required', 'array', 'min:1'],
-            'id_mengerjakan.*' => ['required', 'integer', 'distinct', 'exists:mengerjakans,id_mengerjakan'],
+            'id_mengerjakan.*' => [
+                'required',
+                'integer',
+                'distinct',
+                Rule::exists((new Mengerjakan)->getTable(), 'id_mengerjakan'),
+            ],
         ]);
 
         $ditugaskan = DB::transaction(function () use ($validated, $remedial, $request): int {

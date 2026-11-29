@@ -2,7 +2,7 @@
 @section('title', 'Profil Saya')
 
 @push('styles')
-<link rel="stylesheet" href="{{ asset('css/shared/profil.css') }}">
+    <link rel="stylesheet" href="{{ asset('css/shared/profil.css') }}">
 @endpush
 
 @section('content')
@@ -34,16 +34,12 @@
             <dd>{{ $pengguna?->nama_lengkap ?? '—' }}</dd>
         </div>
         <div>
-            <dt>Email</dt>
-            <dd>{{ $pengguna?->email ?? 'Belum diisi' }}</dd>
-        </div>
-        <div>
             <dt>Peran</dt>
             <dd>{{ ucfirst($pengguna?->role ?? '—') }}</dd>
         </div>
         <div>
             <dt>Kelas</dt>
-            <dd>{{ $pengguna?->kelas ?? '—' }}</dd>
+            <dd>{{ $kelasAktif ?? '—' }}</dd>
         </div>
         <div>
             <dt>Status Akun</dt>
@@ -53,20 +49,19 @@
 
     <div class="form-actions actions">
         <button type="button" class="btn" id="buka-password">
-            🔑 Ganti Password
+            @include('partials.icon', ['name' => 'key']) Ganti Password
         </button>
-        <a class="btn btn-secondary" href="{{ $pengguna?->role === 'siswa' ? route('siswa.dashboard') : route('dashboard') }}">
-            ← Kembali
-        </a>
+        <x-tombol-kembali :fallback="$pengguna?->role === 'siswa' ? route('siswa.dashboard') : route('dashboard')" />
     </div>
 </section>
 
 {{-- MODAL GANTI PASSWORD --}}
-<div id="modalPassword" class="modal-overlay" data-password-errors="{{ ($errors->has('password_lama') || $errors->has('password_baru')) ? '1' : '0' }}">
+<div id="modalPassword" class="modal-overlay"
+    data-password-errors="{{ ($errors->has('password_lama') || $errors->has('password_baru')) ? '1' : '0' }}">
     <div class="modal-card">
         <div class="modal-header">
             <h2>Ganti Password</h2>
-            <button type="button" class="btn-close" data-close-password>&times;</button>
+            <button type="button" class="btn-close" data-close-password aria-label="Tutup dialog ganti password">@include('partials.icon', ['name' => 'x'])</button>
         </div>
 
         @if ($errors->has('password_lama') || $errors->has('password_baru'))
@@ -81,35 +76,20 @@
 
             <div class="field">
                 <label for="password_lama">Password Saat Ini</label>
-                <input
-                    type="password"
-                    id="password_lama"
-                    name="password_lama"
-                    placeholder="Masukkan password saat ini"
-                    required
-                >
+                <input type="password" id="password_lama" name="password_lama" placeholder="Masukkan password saat ini"
+                    required>
             </div>
 
             <div class="field">
                 <label for="password_baru">Password Baru</label>
-                <input
-                    type="password"
-                    id="password_baru"
-                    name="password_baru"
-                    placeholder="Minimal 6 karakter"
-                    required
-                >
+                <input type="password" id="password_baru" name="password_baru" placeholder="Minimal 6 karakter"
+                    required>
             </div>
 
             <div class="field">
                 <label for="password_baru_confirmation">Konfirmasi Password Baru</label>
-                <input
-                    type="password"
-                    id="password_baru_confirmation"
-                    name="password_baru_confirmation"
-                    placeholder="Ulangi password baru"
-                    required
-                >
+                <input type="password" id="password_baru_confirmation" name="password_baru_confirmation"
+                    placeholder="Ulangi password baru" required>
             </div>
 
             <div class="actions u-margin-top-20px">
@@ -125,7 +105,7 @@
 </div>
 
 @push('scripts')
-<script defer src="{{ asset('js/shared/profil.js') }}"></script>
+    <script defer src="{{ asset('js/shared/profil.js') }}"></script>
 @endpush
 
 @endsection

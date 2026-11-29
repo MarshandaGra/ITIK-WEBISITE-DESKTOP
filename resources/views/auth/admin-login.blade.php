@@ -6,8 +6,11 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
 
     <title>Login Administrator - ITIK</title>
-
-
+    @include('partials.favicon')
+    <script src="{{ asset('js/theme-init.js') }}"></script>
+    <script src="{{ asset('js/aksesibilitas-init.js') }}"></script>
+    <link rel="stylesheet" href="{{ asset('css/theme.css') }}">
+    <link rel="stylesheet" href="{{ asset('css/icons.css') }}">
     <link rel="stylesheet" href="{{ asset('css/auth/admin-login.css') }}">
     <link rel="stylesheet" href="{{ asset('css/utilities.css') }}">
 </head>
@@ -20,12 +23,12 @@
         <div class="login-left">
 
             <div class="admin-badge">
-                🛡️ PORTAL ADMINISTRATOR
+                @include('partials.icon', ['name' => 'shield']) PORTAL ADMINISTRATOR
             </div>
 
             <div class="logo">
                 <div class="logo-icon">
-                    ⚙️
+                    <img src="{{ asset('images/logo-itik.png') }}" alt="Logo ITIK" class="logo-itik-img">
                 </div>
                 <div class="logo-text">
                     <h2>ITIK Admin</h2>
@@ -51,7 +54,7 @@
 
             <div class="login-title">
                 <h2>Login Admin</h2>
-                <p>Masukkan email dan password akun administrator.</p>
+                <p>Masukkan username atau email dan password akun administrator.</p>
             </div>
 
             @if ($errors->any())
@@ -63,18 +66,17 @@
             <form action="{{ route('admin.login.process') }}" method="POST">
                 @csrf
 
-                <!-- EMAIL -->
                 <div class="form-group">
-                    <label for="email">Email Administrator</label>
+                    <label for="login">Username atau Email Administrator</label>
                     <div class="input-wrapper">
-                        <span class="input-icon">✉</span>
+                        <span class="input-icon">@include('partials.icon', ['name' => 'mail'])</span>
                         <input
-                            type="email"
-                            id="email"
-                            name="email"
+                            type="text"
+                            id="login"
+                            name="login"
                             class="form-control"
-                            placeholder="admin@sekolah.sch.id"
-                            value="{{ old('email') }}"
+                            placeholder="Username atau admin@sekolah.sch.id"
+                            value="{{ old('login', old('email')) }}"
                             required
                             autofocus
                         >
@@ -85,7 +87,7 @@
                 <div class="form-group">
                     <label for="password">Password</label>
                     <div class="input-wrapper">
-                        <span class="input-icon">🔒</span>
+                        <span class="input-icon">@include('partials.icon', ['name' => 'lock'])</span>
                         <input
                             type="password"
                             id="password"
@@ -98,13 +100,13 @@
                             type="button"
                             class="toggle-password"
                             data-password-toggle="password"
-                            data-password-visible-icon="&#128274;"
-                            data-password-hidden-icon="&#128065;"
                             data-password-visible-label="Sembunyikan password"
                             data-password-hidden-label="Tampilkan password"
                             aria-label="Tampilkan password"
+                            aria-pressed="false"
                         >
-                            👁
+                            <span data-password-icon="hidden">@include('partials.icon', ['name' => 'eye'])</span>
+                            <span data-password-icon="visible" hidden>@include('partials.icon', ['name' => 'eye-off'])</span>
                         </button>
                     </div>
                 </div>
@@ -114,23 +116,9 @@
                 </button>
             </form>
 
-            <!-- AKUN DEMO ADMINISTRATOR -->
-            <div class="demo-box">
-                <div class="demo-title">
-                    ℹ️ Akun Demo Administrator
-                </div>
-                <div class="demo-row">
-                    <span class="demo-role">Admin</span>
-                    <span class="demo-email">andi@sekolah.sch.id</span>
-                    <span class="demo-pass">123456</span>
-                </div>
-            </div>
-
             <!-- LINK KEMBALI KE LOGIN SISWA & GURU -->
             <div class="back-link-box">
-                <a href="{{ route('login') }}" class="btn-back-user">
-                    ← Kembali ke Login Siswa & Guru
-                </a>
+                <x-tombol-kembali :fallback="route('login')" label="Kembali ke Login Siswa & Guru" class="btn-back-user" />
             </div>
 
         </div>

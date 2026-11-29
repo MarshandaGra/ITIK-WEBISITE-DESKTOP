@@ -6,7 +6,7 @@ use Illuminate\Database\Eloquent\Model;
 
 class Soal extends Model
 {
-    protected $table = 'soal';
+    protected $table = 'tm_soal';
 
     protected $primaryKey = 'id_soal';
 
@@ -19,6 +19,7 @@ class Soal extends Model
     protected $fillable = [
         'id_soal',
         'id_kuis',
+        'tipe',
         'pertanyaan',
         'opsi_a',
         'opsi_b',
@@ -28,6 +29,11 @@ class Soal extends Model
         'jawaban',
         'bobot',
         'tingkat_kesulitan',
+        'gambar',
+    ];
+
+    protected $hidden = [
+        'gambar',
     ];
 
     protected $casts = [

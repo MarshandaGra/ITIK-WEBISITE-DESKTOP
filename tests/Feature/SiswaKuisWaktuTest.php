@@ -6,10 +6,11 @@ use App\Models\DraftJawaban;
 use App\Models\Kuis;
 use App\Models\Mapel;
 use App\Models\Mengerjakan;
-use App\Models\RemedialSiswa;
 use App\Models\SesiKuis;
+use App\Models\Soal;
 use App\Models\TahunAjaran;
 use App\Models\User;
+use App\Services\KuisSubmissionService;
 use Illuminate\Database\Schema\Blueprint;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
@@ -26,7 +27,9 @@ use Tests\TestCase;
 class SiswaKuisWaktuTest extends TestCase
 {
     private User $siswa;
+
     private User $guru;
+
     private Kuis $kuis;
 
     protected function setUp(): void
@@ -86,6 +89,7 @@ class SiswaKuisWaktuTest extends TestCase
             $table->string('nama_mapel', 100);
             $table->text('deskripsi')->nullable();
             $table->boolean('is_aktif')->default(true);
+            $table->string('tampil_jawaban', 20)->default('setelah_submit');
             $table->timestamps();
         });
 
@@ -105,6 +109,7 @@ class SiswaKuisWaktuTest extends TestCase
             $table->string('status_publikasi', 20)->default('draft');
             $table->string('id_publisher', 50)->nullable();
             $table->boolean('is_aktif')->default(true);
+            $table->string('tampil_jawaban', 20)->default('setelah_submit');
             $table->timestamp('created_at')->nullable()->useCurrent();
             $table->foreign('id_mapel')->references('id_mapel')->on('mapel')->restrictOnDelete();
             $table->foreign('id_tahun_ajaran')->references('id_tahun_ajaran')->on('tahun_ajaran')->restrictOnDelete();
@@ -115,6 +120,7 @@ class SiswaKuisWaktuTest extends TestCase
         Schema::create('soal', function (Blueprint $table) {
             $table->string('id_soal', 50)->primary();
             $table->string('id_kuis', 50);
+            $table->string('tipe', 20)->default('pilihan ganda');
             $table->text('pertanyaan');
             foreach (['a', 'b', 'c', 'd', 'e'] as $option) {
                 $table->string('opsi_'.$option)->nullable();
@@ -158,6 +164,7 @@ class SiswaKuisWaktuTest extends TestCase
             $table->string('id_user', 50);
             $table->string('id_soal', 50);
             $table->string('jawaban_dipilih', 5)->nullable();
+            $table->text('jawaban_teks')->nullable();
             $table->timestamps();
             $table->unique(['id_kuis', 'id_user', 'id_soal']);
             $table->foreign('id_kuis')->references('id_kuis')->on('kuis')->cascadeOnDelete();
@@ -206,28 +213,28 @@ class SiswaKuisWaktuTest extends TestCase
         ]);
 
         $this->kuis = Kuis::create([
-            'id_kuis'          => 'K001',
-            'judul'            => 'Kuis Algoritma',
-            'kategori'         => 'pre-test',
-            'tingkat_kesulitan'=> 'mudah',
-            'id_mapel'         => 'MP001',
-            'id_tahun_ajaran'  => 'TA001',
-            'alokasi_waktu'    => 30, // 30 menit
-            'kkm'              => 75,
-            'id_user'          => 'U001',
+            'id_kuis' => 'K001',
+            'judul' => 'Kuis Algoritma',
+            'kategori' => 'pre-test',
+            'tingkat_kesulitan' => 'mudah',
+            'id_mapel' => 'MP001',
+            'id_tahun_ajaran' => 'TA001',
+            'alokasi_waktu' => 30, // 30 menit
+            'kkm' => 75,
+            'id_user' => 'U001',
             'status_publikasi' => 'terbit',
-            'is_aktif'         => true,
+            'is_aktif' => true,
         ]);
 
         // Satu soal bobot 100, jawaban benar = A
         DB::table('soal')->insert([
-            'id_soal'    => 'S001',
-            'id_kuis'    => 'K001',
+            'id_soal' => 'S001',
+            'id_kuis' => 'K001',
             'pertanyaan' => 'Apa itu algoritma?',
-            'opsi_a'     => 'Langkah logis',
-            'opsi_b'     => 'Monitor',
-            'jawaban'    => 'A',
-            'bobot'      => 100,
+            'opsi_a' => 'Langkah logis',
+            'opsi_b' => 'Monitor',
+            'jawaban' => 'A',
+            'bobot' => 100,
         ]);
     }
 
@@ -239,11 +246,11 @@ class SiswaKuisWaktuTest extends TestCase
     private function buatSesi(string $idKuis, string $idUser, int $percobaanKe, string $waktuMulai, ?string $waktuSelesai = null): SesiKuis
     {
         return SesiKuis::create([
-            'id_kuis'      => $idKuis,
-            'id_user'      => $idUser,
+            'id_kuis' => $idKuis,
+            'id_user' => $idUser,
             'percobaan_ke' => $percobaanKe,
-            'waktu_mulai'  => $waktuMulai,
-            'waktu_selesai'=> $waktuSelesai,
+            'waktu_mulai' => $waktuMulai,
+            'waktu_selesai' => $waktuSelesai,
         ]);
     }
 
@@ -320,7 +327,7 @@ class SiswaKuisWaktuTest extends TestCase
         // Tidak ada draft jawaban sama sekali
         $this->assertDatabaseCount('draft_jawaban', 0);
 
-        $service = app(\App\Services\KuisSubmissionService::class);
+        $service = app(KuisSubmissionService::class);
         $jumlah = $service->selesaikanKedaluwarsa();
 
         $this->assertSame(1, $jumlah);
@@ -334,6 +341,7 @@ class SiswaKuisWaktuTest extends TestCase
         $this->assertSame(0.0, (float) $mengerjakan->nilai);
         $this->assertSame(1, $mengerjakan->percobaan_ke);
         $this->assertSame('final', $mengerjakan->status_pengerjaan);
+        $this->assertSame('belum divalidasi', $mengerjakan->status_validasi);
     }
 
     /**
@@ -344,11 +352,12 @@ class SiswaKuisWaktuTest extends TestCase
         $this->buatSesi('K001', 'U002', 1, now()->subMinutes(31)->toDateTimeString());
         $this->simpanDraft('S001', 'A'); // jawaban benar
 
-        $service = app(\App\Services\KuisSubmissionService::class);
+        $service = app(KuisSubmissionService::class);
         $service->selesaikanKedaluwarsa();
 
         $mengerjakan = Mengerjakan::where('id_kuis', 'K001')->where('id_user', 'U002')->first();
         $this->assertSame(100.0, (float) $mengerjakan->nilai);
+        $this->assertSame('sudah divalidasi', $mengerjakan->status_validasi);
 
         // Draft tetap tersimpan untuk evaluasi benar/salah oleh siswa & guru
         $this->assertDatabaseCount('draft_jawaban', 1);
@@ -362,7 +371,7 @@ class SiswaKuisWaktuTest extends TestCase
     {
         $sesi = $this->buatSesi('K001', 'U002', 1, now()->subMinutes(5)->toDateTimeString());
 
-        $service = app(\App\Services\KuisSubmissionService::class);
+        $service = app(KuisSubmissionService::class);
 
         // Submit pertama (manual)
         $hasil1 = $service->submit($sesi);
@@ -392,7 +401,7 @@ class SiswaKuisWaktuTest extends TestCase
         // Sesi tertinggal dengan waktu_selesai = null untuk percobaan yang sama
         $sesi = $this->buatSesi('K001', 'U002', 1, now()->subMinutes(60)->toDateTimeString());
 
-        $service = app(\App\Services\KuisSubmissionService::class);
+        $service = app(KuisSubmissionService::class);
         $hasil = $service->submit($sesi, true);
 
         // Tidak crash, sesi tertutup, dan data mengerjakan tetap 1
@@ -443,19 +452,19 @@ class SiswaKuisWaktuTest extends TestCase
     {
         // Kuis ulangan dengan waktu_selesai 10 menit dari sekarang
         $kuisUlangan = Kuis::create([
-            'id_kuis'          => 'K002',
-            'judul'            => 'Ulangan',
-            'kategori'         => 'ulangan',
-            'tingkat_kesulitan'=> 'mudah',
-            'id_mapel'         => 'MP001',
-            'id_tahun_ajaran'  => 'TA001',
-            'alokasi_waktu'    => 60, // alokasi 60 menit
-            'kkm'              => 75,
-            'id_user'          => 'U001',
+            'id_kuis' => 'K002',
+            'judul' => 'Ulangan',
+            'kategori' => 'ulangan',
+            'tingkat_kesulitan' => 'mudah',
+            'id_mapel' => 'MP001',
+            'id_tahun_ajaran' => 'TA001',
+            'alokasi_waktu' => 60, // alokasi 60 menit
+            'kkm' => 75,
+            'id_user' => 'U001',
             'status_publikasi' => 'terbit',
-            'is_aktif'         => true,
-            'waktu_mulai'      => now()->subMinutes(5),
-            'waktu_selesai'    => now()->addMinutes(10), // habis 10 menit lagi
+            'is_aktif' => true,
+            'waktu_mulai' => now()->subMinutes(5),
+            'waktu_selesai' => now()->addMinutes(10), // habis 10 menit lagi
         ]);
 
         DB::table('soal')->insert([
@@ -467,7 +476,7 @@ class SiswaKuisWaktuTest extends TestCase
         // Tapi waktu_selesai kuis = +10 menit → seharusnya batasWaktu = waktu_selesai kuis
         $sesi = $this->buatSesi('K002', 'U002', 1, now()->subMinutes(5)->toDateTimeString());
 
-        $service = app(\App\Services\KuisSubmissionService::class);
+        $service = app(KuisSubmissionService::class);
         $batasWaktu = $service->batasWaktu($sesi);
 
         $selisihDetik = abs($batasWaktu->diffInSeconds($kuisUlangan->waktu_selesai));
@@ -486,7 +495,7 @@ class SiswaKuisWaktuTest extends TestCase
         // Buat sesi yang sudah expired
         $this->buatSesi('K001', 'U002', 1, now()->subMinutes(60)->toDateTimeString());
 
-        $service = app(\App\Services\KuisSubmissionService::class);
+        $service = app(KuisSubmissionService::class);
         $jumlah = $service->selesaikanKedaluwarsa();
 
         $this->assertSame(0, $jumlah);
@@ -505,7 +514,7 @@ class SiswaKuisWaktuTest extends TestCase
         // Sesi masih aktif (mulai 5 menit lalu, alokasi 30 menit)
         $sesi = $this->buatSesi('K001', 'U002', 1, now()->subMinutes(5)->toDateTimeString());
 
-        $service = app(\App\Services\KuisSubmissionService::class);
+        $service = app(KuisSubmissionService::class);
         $jumlah = $service->selesaikanMilikSiswa('U002');
 
         $this->assertSame(0, $jumlah);
@@ -518,7 +527,7 @@ class SiswaKuisWaktuTest extends TestCase
      */
     public function test_halaman_hasil_menampilkan_durasi_pengerjaan(): void
     {
-        $waktuMulai  = now()->subMinutes(15)->subSeconds(30); // 15 menit 30 detik lalu
+        $waktuMulai = now()->subMinutes(15)->subSeconds(30); // 15 menit 30 detik lalu
         $waktuSelesai = now();
 
         // Buat sesi yang sudah selesai
@@ -608,5 +617,35 @@ class SiswaKuisWaktuTest extends TestCase
 
         $this->assertDatabaseMissing('sesi_kuis', ['waktu_selesai' => null]);
         $this->assertDatabaseCount('mengerjakan', 1);
+    }
+
+    public function test_submit_menolak_jawaban_essay_di_atas_batas(): void
+    {
+        $soalEssay = Soal::create([
+            'id_soal' => 'SE001',
+            'id_kuis' => $this->kuis->id_kuis,
+            'tipe' => 'essay',
+            'pertanyaan' => 'Jelaskan konsepnya.',
+            'bobot' => 100,
+        ]);
+        $sesi = $this->buatSesi(
+            $this->kuis->id_kuis,
+            $this->siswa->id_user,
+            1,
+            now()->toDateTimeString()
+        );
+
+        $this->actingAs($this->siswa)
+            ->postJson(route('siswa.kuis.submit', $this->kuis->id_kuis), [
+                'jawaban_teks' => [$soalEssay->id_soal => str_repeat('x', 10001)],
+            ])
+            ->assertUnprocessable()
+            ->assertJsonValidationErrors('jawaban_teks.'.$soalEssay->id_soal);
+
+        $this->assertDatabaseMissing('draft_jawaban', [
+            'id_kuis' => $this->kuis->id_kuis,
+            'id_user' => $this->siswa->id_user,
+        ]);
+        $this->assertNull($sesi->fresh()->waktu_selesai);
     }
 }

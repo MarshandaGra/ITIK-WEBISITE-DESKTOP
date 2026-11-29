@@ -2,15 +2,12 @@
 
 namespace Tests\Unit;
 
-use PHPUnit\Framework\TestCase;
+use Tests\TestCase;
 
 class ExampleTest extends TestCase
 {
-    /**
-     * A basic test example.
-     */
-    public function test_that_true_is_true(): void
+    public function test_root_redirects_to_login(): void
     {
-        $this->assertTrue(true);
+        $this->get('/')->assertRedirect(route('login'));
     }
 }

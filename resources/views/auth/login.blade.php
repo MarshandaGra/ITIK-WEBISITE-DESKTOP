@@ -6,8 +6,11 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
 
     <title>Login - ITIK</title>
-
-
+    @include('partials.favicon')
+    <script src="{{ asset('js/theme-init.js') }}"></script>
+    <script src="{{ asset('js/aksesibilitas-init.js') }}"></script>
+    <link rel="stylesheet" href="{{ asset('css/theme.css') }}">
+    <link rel="stylesheet" href="{{ asset('css/icons.css') }}">
     <link rel="stylesheet" href="{{ asset('css/auth/login.css') }}">
     <link rel="stylesheet" href="{{ asset('css/utilities.css') }}">
 </head>
@@ -25,11 +28,11 @@
             <div class="logo">
 
                 <div class="logo-icon">
-                    IT
+                    <img src="{{ asset('images/logo-itik.png') }}" alt="Logo ITIK" class="logo-itik-img">
                 </div>
 
                 <div class="logo-text">
-                    <h2>ITIK</h2>
+                    <h2>I - TIK</h2>
                     <span>Media Pembelajaran</span>
                 </div>
 
@@ -38,8 +41,7 @@
             <div class="welcome">
 
                 <h1>
-                    Selamat Datang<br>
-                    Kembali 👋
+                    Selamat Datang
                 </h1>
 
                 <p>
@@ -50,7 +52,7 @@
 
             </div>
 
-            <div class="decoration">
+            <div class="decoration" aria-hidden="true">
                 <span></span>
                 <span></span>
                 <span></span>
@@ -80,7 +82,7 @@
 
             @if ($errors->any())
 
-                <div class="alert alert-error">
+                <div class="alert alert-error" role="alert">
                     {{ $errors->first() }}
                 </div>
 
@@ -106,7 +108,7 @@
                     <div class="input-wrapper">
 
                         <span class="input-icon">
-                            👤
+                            @include('partials.icon', ['name' => 'user'])
                         </span>
 
                         <input
@@ -115,6 +117,7 @@
                             name="nomor_induk"
                             class="form-control"
                             placeholder="Masukkan NISN (Siswa) atau NIP (Guru)"
+                            autocomplete="username"
                             value="{{ old('nomor_induk', old('login', old('email'))) }}"
                             required
                             autofocus
@@ -136,7 +139,7 @@
                     <div class="input-wrapper">
 
                         <span class="input-icon">
-                            🔒
+                            @include('partials.icon', ['name' => 'lock'])
                         </span>
 
                         <input
@@ -145,6 +148,7 @@
                             name="password"
                             class="form-control password-input"
                             placeholder="Masukkan password"
+                            autocomplete="current-password"
                             required
                         >
 
@@ -152,13 +156,13 @@
                             type="button"
                             class="toggle-password"
                             data-password-toggle="password"
-                            data-password-visible-icon="&#128584;"
-                            data-password-hidden-icon="&#128065;"
                             data-password-visible-label="Sembunyikan password"
                             data-password-hidden-label="Tampilkan password"
                             aria-label="Tampilkan password"
+                            aria-pressed="false"
                         >
-                            👁
+                            <span data-password-icon="hidden">@include('partials.icon', ['name' => 'eye'])</span>
+                            <span data-password-icon="visible" hidden>@include('partials.icon', ['name' => 'eye-off'])</span>
                         </button>
 
                     </div>
@@ -177,33 +181,10 @@
 
             </form>
 
-
-            <!-- AKUN DEMO -->
-
-            <div class="demo-box">
-
-                <div class="demo-title">
-                    ℹ️ Akun Demo
-                </div>
-
-                <div class="demo-row">
-                    <span class="demo-role">Guru (NIP)</span>
-                    <span class="demo-email">198001</span>
-                    <span class="demo-pass">password123</span>
-                </div>
-
-                <div class="demo-row">
-                    <span class="demo-role">Siswa (NISN)</span>
-                    <span class="demo-email">202401</span>
-                    <span class="demo-pass">password123</span>
-                </div>
-
-            </div>
-
             <!-- LINK MENUJU LOGIN ADMIN -->
             <div class="admin-portal-box">
                 <a href="{{ route('admin.login') }}" class="btn-admin-portal">
-                    🛡️ &nbsp; Login sebagai Administrator
+                    @include('partials.icon', ['name' => 'shield']) &nbsp; Login sebagai Administrator
                 </a>
             </div>
 

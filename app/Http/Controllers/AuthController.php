@@ -24,6 +24,7 @@ class AuthController extends Controller
             if (Auth::user()->role === 'admin') {
                 return redirect()->route('admin.dashboard');
             }
+
             return redirect()->route('dashboard');
         }
 
@@ -33,15 +34,13 @@ class AuthController extends Controller
     public function login(Request $request)
     {
         $identifier = $request->input('nomor_induk')
-            ?? $request->input('login')
-            ?? $request->input('email');
+            ?? $request->input('login');
 
         if (! $identifier) {
             return back()
                 ->withErrors([
                     'nomor_induk' => 'NISN atau NIP wajib diisi.',
                     'login' => 'NISN atau NIP wajib diisi.',
-                    'email' => 'NISN atau NIP wajib diisi.',
                 ])
                 ->withInput();
         }
@@ -55,17 +54,11 @@ class AuthController extends Controller
         // Siswa dan guru login menggunakan NISN/NIP (nomor_induk)
         $user = User::where('nomor_induk', $identifier)->first();
 
-        // Fallback email jika dikirim dari automated test
-        if (! $user && $request->filled('email')) {
-            $user = User::where('email', $identifier)->first();
-        }
-
         if (! $user || ! Hash::check($request->input('password'), $user->password)) {
             return back()
                 ->withErrors([
                     'nomor_induk' => 'NISN, NIP, atau password salah.',
                     'login' => 'NISN, NIP, atau password salah.',
-                    'email' => 'NISN, NIP, atau password salah.',
                 ])
                 ->withInput();
         }
@@ -76,7 +69,6 @@ class AuthController extends Controller
                 ->withErrors([
                     'nomor_induk' => 'Akun Administrator silakan masuk melalui halaman login khusus Admin.',
                     'login' => 'Akun Administrator silakan masuk melalui halaman login khusus Admin.',
-                    'email' => 'Akun Administrator silakan masuk melalui halaman login khusus Admin.',
                 ])
                 ->withInput();
         }
@@ -93,10 +85,11 @@ class AuthController extends Controller
                 ->withErrors([
                     'nomor_induk' => 'Akun Anda sudah tidak aktif. Hubungi admin sekolah.',
                     'login' => 'Akun Anda sudah tidak aktif. Hubungi admin sekolah.',
-                    'email' => 'Akun Anda sudah tidak aktif. Hubungi admin sekolah.',
                 ])
-                ->onlyInput('nomor_induk', 'login', 'email');
+                ->onlyInput('nomor_induk', 'login');
         }
+
+        $request->session()->put('tampilkan_splash_login', true);
 
         if ($user->wajib_ganti_password) {
             return redirect()->route('password.wajib');
@@ -108,22 +101,41 @@ class AuthController extends Controller
     public function adminLogin(Request $request)
     {
         $credentials = $request->validate([
-            'email' => ['required', 'email'],
+            'login' => ['nullable', 'string', 'max:100'],
+            'email' => ['nullable', 'email', 'max:100'],
             'password' => ['required', 'string'],
         ], [
-            'email.required' => 'Email admin wajib diisi.',
             'email.email' => 'Format email tidak valid.',
             'password.required' => 'Password wajib diisi.',
         ]);
 
-        $user = User::where('email', $credentials['email'])->first();
+        $identifier = $credentials['login'] ?? $credentials['email'] ?? null;
 
-        if (! $user || $user->role !== 'admin' || ! Hash::check($credentials['password'], $user->password)) {
+        if (! $identifier) {
             return back()
                 ->withErrors([
+                    'login' => 'Username atau email admin wajib diisi.',
+                    'email' => 'Username atau email admin wajib diisi.',
+                ])
+                ->withInput();
+        }
+
+        $user = User::query()
+            ->where('role', 'admin')
+            ->where('nomor_induk', $identifier)
+            ->first()
+            ?? User::query()
+                ->where('role', 'admin')
+                ->where('email', $identifier)
+                ->first();
+
+        if (! $user || ! Hash::check($credentials['password'], $user->password)) {
+            return back()
+                ->withErrors([
+                    'login' => 'Username, email, atau password administrator salah.',
                     'email' => 'Email atau password administrator salah.',
                 ])
-                ->onlyInput('email');
+                ->onlyInput('login', 'email');
         }
 
         Auth::login($user, $request->boolean('remember'));
@@ -136,10 +148,13 @@ class AuthController extends Controller
 
             return back()
                 ->withErrors([
+                    'login' => 'Akun administrator Anda sudah tidak aktif. Hubungi pengelola sistem.',
                     'email' => 'Akun administrator Anda sudah tidak aktif. Hubungi pengelola sistem.',
                 ])
-                ->onlyInput('email');
+                ->onlyInput('login', 'email');
         }
+
+        $request->session()->put('tampilkan_splash_login', true);
 
         if ($user->wajib_ganti_password) {
             return redirect()->route('password.wajib');

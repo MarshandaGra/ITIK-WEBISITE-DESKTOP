@@ -5,12 +5,15 @@ namespace App\Models;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Foundation\Auth\User as Authenticatable;
 use Illuminate\Notifications\Notifiable;
+use Illuminate\Support\Collection;
+use Laravel\Sanctum\HasApiTokens;
+use Illuminate\Support\Facades\DB;
 
 class User extends Authenticatable
 {
-    use HasFactory, Notifiable;
+    use HasApiTokens, HasFactory, Notifiable;
 
-    protected $table = 'user';
+    protected $table = 'tm_user';
 
     protected $primaryKey = 'id_user';
 
@@ -29,6 +32,7 @@ class User extends Authenticatable
         'password',
         'wajib_ganti_password',
         'dibuat_oleh',
+        'foto',
     ];
 
     protected $hidden = [
@@ -60,14 +64,14 @@ class User extends Authenticatable
 
     public function progressMateri()
     {
-        return $this->hasMany(Progress::class,'id_user','id_user');
+        return $this->hasMany(Progress::class, 'id_user', 'id_user');
     }
 
     public function kelasDiikuti()
     {
         return $this->belongsToMany(
             Kelas::class,
-            'anggota_kelas',
+            'tp_anggota_kelas',
             'id_user',
             'id_kelas',
             'id_user',
@@ -103,5 +107,20 @@ class User extends Authenticatable
     public function scopeGuru($query)
     {
         return $query->where('role', 'guru');
+    }
+
+    public static function mapelUntukSiswa(User $siswa): Collection
+    {
+        return Kelas::mapelUntukSiswa($siswa);
+    }
+
+    public function kelasAktif(): ?string
+    {
+        return DB::table('tp_anggota_kelas as ak')
+            ->join('tm_kelas as k', 'k.id_kelas', '=', 'ak.id_kelas')
+            ->join('tm_tahun_ajaran as t', 't.id_tahun_ajaran', '=', 'k.id_tahun_ajaran')
+            ->where('ak.id_user', $this->id_user)
+            ->where('t.is_aktif', 1)
+            ->value('k.nama_kelas');
     }
 }

@@ -9,15 +9,13 @@
 
 <div class="page-heading">
     <div>
-        <a href="{{ route('kuis.soal.index', $kuis->id_kuis) }}" class="btn btn-secondary u-display-inline-block u-margin-bottom-6px">
-            ← Kembali
-        </a>
+        <x-tombol-kembali :fallback="route('kuis.soal.index', $kuis->id_kuis)" class="btn btn-secondary u-display-inline-block u-margin-bottom-6px" />
         <h1>Detail Butir Soal</h1>
         <p>Kuis: <strong>{{ $kuis->judul }}</strong></p>
     </div>
     <div class="u-display-flex u-gap-10px">
         <a href="{{ route('kuis.soal.edit', [$kuis->id_kuis, $soal->id_soal]) }}" class="btn btn-primary">
-            ✎ Edit Soal
+            @include('partials.icon', ['name' => 'edit']) Edit Soal
         </a>
     </div>
 </div>
@@ -41,6 +39,11 @@
     <div class="soal-display">
         <strong>Soal:</strong>
         <p class="u-margin-top-8px u-white-space-pre-line">{{ $soal->pertanyaan }}</p>
+        @if ($soal->gambar)
+            <div class="soal-gambar-wrap">
+                <img src="{{ asset('storage/' . $soal->gambar) }}" alt="{{ Str::limit(strip_tags($soal->pertanyaan), 60) }}" class="soal-gambar">
+            </div>
+        @endif
     </div>
 
     <h3 class="u-font-size-15px u-margin-bottom-12px u-color-202044">Alternatif Pilihan Jawaban:</h3>
@@ -53,7 +56,7 @@
                     {{ $opsi }}
                 </div>
                 @if ($soal->jawaban === $huruf)
-                    <span class="badge badge-success u-font-size-12px">✓ Kunci Benar</span>
+                    <span class="badge badge-success u-font-size-12px">@include('partials.icon', ['name' => 'check']) Kunci Benar</span>
                 @endif
             </div>
         @endif

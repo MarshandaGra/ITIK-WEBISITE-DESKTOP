@@ -20,7 +20,9 @@ use Tests\TestCase;
 class LoginNisnNipTest extends TestCase
 {
     private User $admin;
+
     private User $guru;
+
     private User $siswa;
 
     protected function setUp(): void
@@ -45,7 +47,7 @@ class LoginNisnNipTest extends TestCase
 
     private function createSchema(): void
     {
-        Schema::create('user', function (Blueprint $table) {
+        Schema::create('tm_user', function (Blueprint $table) {
             $table->string('id_user', 50)->primary();
             $table->string('nomor_induk', 50)->nullable()->unique();
             $table->string('nama_lengkap', 100);
@@ -57,7 +59,26 @@ class LoginNisnNipTest extends TestCase
             $table->boolean('wajib_ganti_password')->default(false);
             $table->string('dibuat_oleh', 50)->nullable();
             $table->timestamps();
-            $table->foreign('dibuat_oleh')->references('id_user')->on('user')->nullOnDelete();
+            $table->foreign('dibuat_oleh')->references('id_user')->on('tm_user')->nullOnDelete();
+        });
+
+        Schema::create('tm_tahun_ajaran', function (Blueprint $table) {
+            $table->string('id_tahun_ajaran', 50)->primary();
+            $table->string('nama', 20);
+            $table->boolean('is_aktif')->default(false);
+        });
+
+        Schema::create('tm_kelas', function (Blueprint $table) {
+            $table->string('id_kelas', 50)->primary();
+            $table->string('nama_kelas', 50);
+            $table->string('tingkat', 10);
+            $table->string('id_tahun_ajaran', 50);
+            $table->boolean('is_aktif')->default(true);
+        });
+
+        Schema::create('tp_anggota_kelas', function (Blueprint $table) {
+            $table->string('id_kelas', 50);
+            $table->string('id_user', 50);
         });
     }
 
@@ -142,6 +163,29 @@ class LoginNisnNipTest extends TestCase
         $this->assertAuthenticatedAs($this->guru);
     }
 
+    public function test_email_cannot_be_used_to_login_for_siswa_and_guru(): void
+    {
+        // Mencoba login siswa menggunakan email via field email
+        $responseSiswa = $this->from(route('login'))->post(route('login.process'), [
+            'email' => 'siti@siswa.sch.id',
+            'password' => 'password123',
+        ]);
+
+        $responseSiswa->assertRedirect(route('login'));
+        $responseSiswa->assertSessionHasErrors(['nomor_induk' => 'NISN atau NIP wajib diisi.']);
+        $this->assertGuest();
+
+        // Mencoba login guru menggunakan email via field nomor_induk
+        $responseGuru = $this->from(route('login'))->post(route('login.process'), [
+            'nomor_induk' => 'budi@guru.sch.id',
+            'password' => 'password123',
+        ]);
+
+        $responseGuru->assertRedirect(route('login'));
+        $responseGuru->assertSessionHasErrors(['nomor_induk' => 'NISN, NIP, atau password salah.']);
+        $this->assertGuest();
+    }
+
     public function test_admin_cannot_login_through_regular_login_portal(): void
     {
         $response = $this->from(route('login'))->post(route('login.process'), [
@@ -163,6 +207,10 @@ class LoginNisnNipTest extends TestCase
 
         $response->assertRedirect(route('admin.dashboard'));
         $this->assertAuthenticatedAs($this->admin);
+
+        $this->app['auth']->forgetGuards();
+
+        $this->get(route('admin.profil'))->assertOk();
     }
 
     public function test_non_admin_cannot_login_through_admin_portal(): void
@@ -199,7 +247,7 @@ class LoginNisnNipTest extends TestCase
         ]);
 
         $response->assertRedirect(route('login'));
-        $response->assertSessionHasErrors(['nomor_induk', 'login', 'email']);
+        $response->assertSessionHasErrors(['nomor_induk', 'login']);
         $this->assertGuest();
     }
 
@@ -213,7 +261,7 @@ class LoginNisnNipTest extends TestCase
         ]);
 
         $response->assertRedirect(route('login'));
-        $response->assertSessionHasErrors(['nomor_induk', 'login', 'email']);
+        $response->assertSessionHasErrors(['nomor_induk', 'login']);
         $this->assertGuest();
     }
 
@@ -344,5 +392,35 @@ class LoginNisnNipTest extends TestCase
         $responseGuru->assertOk();
         $responseGuru->assertSee('Ganti Password');
         $responseGuru->assertSee('modalPassword');
+    }
+
+    public function test_profile_displays_the_students_new_class_from_membership_after_a_move(): void
+    {
+        DB::table('tm_tahun_ajaran')->insert([
+            'id_tahun_ajaran' => 'TA001',
+            'nama' => '2026/2027',
+            'is_aktif' => true,
+        ]);
+        DB::table('tm_kelas')->insert([
+            ['id_kelas' => 'K001', 'nama_kelas' => 'X TKJ 1', 'tingkat' => 'X', 'id_tahun_ajaran' => 'TA001'],
+            ['id_kelas' => 'K002', 'nama_kelas' => 'XI TKJ 2', 'tingkat' => 'XI', 'id_tahun_ajaran' => 'TA001'],
+        ]);
+        DB::table('tp_anggota_kelas')->insert([
+            'id_kelas' => 'K001',
+            'id_user' => $this->siswa->id_user,
+        ]);
+        $this->siswa->update(['kelas' => 'X TKJ 1']);
+
+        DB::table('tp_anggota_kelas')->where('id_user', $this->siswa->id_user)->delete();
+        DB::table('tp_anggota_kelas')->insert([
+            'id_kelas' => 'K002',
+            'id_user' => $this->siswa->id_user,
+        ]);
+
+        $response = $this->actingAs($this->siswa)->get(route('profil'));
+
+        $response->assertOk()
+            ->assertSee('XI TKJ 2')
+            ->assertDontSee('X TKJ 1');
     }
 }

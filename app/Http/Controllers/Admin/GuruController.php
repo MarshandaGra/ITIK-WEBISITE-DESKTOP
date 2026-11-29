@@ -4,6 +4,7 @@ namespace App\Http\Controllers\Admin;
 
 use App\Http\Controllers\Controller;
 use App\Models\User;
+use App\Support\MengaturPaginasi;
 use App\Support\MenghasilkanId;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
@@ -11,6 +12,7 @@ use Illuminate\Validation\Rule;
 
 class GuruController extends Controller
 {
+    use MengaturPaginasi;
     use MenghasilkanId;
 
     public function index(Request $request)
@@ -31,7 +33,8 @@ class GuruController extends Controller
                 });
             })
             ->orderBy('nama_lengkap')
-            ->paginate(25)
+            ->orderBy('id_user')
+            ->paginate($this->batasPerHalaman($request))
             ->withQueryString();
 
         return view('admin.guru.index', compact('guru'));
@@ -45,7 +48,7 @@ class GuruController extends Controller
     public function store(Request $request)
     {
         $validated = $request->validate([
-            'nomor_induk' => ['required', 'string', 'max:50', 'regex:/^\d+$/', 'unique:user,nomor_induk'],
+            'nomor_induk' => ['required', 'string', 'max:50', 'regex:/^\d+$/', 'unique:tm_user,nomor_induk'],
             'nama_lengkap' => ['required', 'string', 'max:100'],
             'email' => ['nullable', 'email', 'max:100'],
             'password' => ['required', 'string', 'min:6'],
@@ -55,12 +58,12 @@ class GuruController extends Controller
         ]);
 
         $guru = User::create([
-            'id_user' => $this->idBerikutnya('user', 'id_user', 'U'),
+            'id_user' => $this->idBerikutnya('tm_user', 'id_user', 'U'),
             'nomor_induk' => $validated['nomor_induk'],
             'nama_lengkap' => $validated['nama_lengkap'],
             'role' => 'guru',
             'status' => 'aktif',
-            'email' => $validated['email'] ?? null,
+            'email' => null,
             'password' => $validated['password'],
             'wajib_ganti_password' => true,
             'dibuat_oleh' => Auth::id(),
@@ -85,7 +88,7 @@ class GuruController extends Controller
         $validated = $request->validate([
             'nomor_induk' => [
                 'required', 'string', 'max:50', 'regex:/^\d+$/',
-                Rule::unique('user', 'nomor_induk')->ignore($guru->id_user, 'id_user'),
+                Rule::unique('tm_user', 'nomor_induk')->ignore($guru->id_user, 'id_user'),
             ],
             'nama_lengkap' => ['required', 'string', 'max:100'],
             'email' => ['nullable', 'email', 'max:100'],
@@ -98,7 +101,7 @@ class GuruController extends Controller
         $perubahan = [
             'nomor_induk' => $validated['nomor_induk'],
             'nama_lengkap' => $validated['nama_lengkap'],
-            'email' => $validated['email'] ?? null,
+            'email' => null,
             'status' => $validated['status'],
         ];
 

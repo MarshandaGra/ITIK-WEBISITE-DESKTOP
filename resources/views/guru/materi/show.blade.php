@@ -9,16 +9,21 @@
 
 <div class="page-heading">
     <div>
-        <a href="{{ route('materi.index', ['mapel' => $materi->id_mapel]) }}" class="btn btn-secondary u-display-inline-block u-margin-bottom-10px">
-            ← Kembali
-        </a>
+        <x-tombol-kembali :fallback="route('materi.index', ['mapel' => $materi->id_mapel])" class="btn btn-secondary u-display-inline-block u-margin-bottom-10px" />
         <h1>{{ $materi->judul }}</h1>
-        <p>{{ $materi->bab ?? 'Materi Pembelajaran' }} &bull; Kelas {{ $materi->kelas ?? '-' }}</p>
+        <p>{{ $materi->bab ?? 'Materi Pembelajaran' }} &bull; Kelas {{ $materi->kelasTerkait->pluck('nama_kelas')->join(', ') ?: '-' }}</p>
     </div>
     <div class="actions">
-        <a href="{{ route('kuis.create', ['materi' => $materi->id_materi]) }}" class="btn btn-secondary">
-            + Buat Kuis
-        </a>
+        @unless($materi->kuis->contains('kategori', 'post-test'))
+            <a href="{{ route('kuis.create', ['mapel' => $materi->id_mapel, 'materi' => $materi->id_materi, 'kategori' => 'post-test']) }}" class="btn btn-secondary">
+                Buat Post-test
+            </a>
+        @endunless
+        @unless($materi->kuis->contains('kategori', 'pre-test'))
+            <a href="{{ route('kuis.create', ['mapel' => $materi->id_mapel, 'materi' => $materi->id_materi, 'kategori' => 'pre-test']) }}" class="btn btn-secondary">
+                Buat Pre-test
+            </a>
+        @endunless
         <a href="{{ route('materi.edit', $materi->id_materi) }}" class="btn">
             Edit Materi
         </a>
@@ -36,7 +41,7 @@
                 </div>
                 @if($pdfUrl)
                     <a href="{{ $pdfUrl }}" target="_blank" class="btn btn-secondary btn-small">
-                        Buka PDF di Tab Baru ↗
+                        Buka PDF di Tab Baru @include('partials.icon', ['name' => 'external-link'])
                     </a>
                 @endif
             </div>
@@ -44,19 +49,17 @@
             @if($pdfUrl)
                 <div class="pdf-viewer-container" data-pdf-url="{{ $pdfUrl }}">
                     <div class="pdf-toolbar">
-                        <button type="button" id="prev-page" class="btn btn-secondary btn-small">
-                            ← Sebelumnya
-                        </button>
-                        <span class="pdf-page-indicator">
-                            Halaman <strong id="page_num">1</strong> dari <strong id="page_count">-</strong>
-                        </span>
-                        <button type="button" id="next-page" class="btn btn-secondary btn-small">
-                            Selanjutnya →
-                        </button>
+                        <span class="pdf-page-indicator" id="pdf-page-status">Memuat...</span>
+                        <button type="button" id="pdf-fullscreen" class="btn btn-secondary btn-small">@include('partials.icon', ['name' => 'maximize']) Layar Penuh</button>
                     </div>
-                    <div class="pdf-canvas-wrapper">
+                    <div class="pdf-canvas-wrapper" id="pdf-canvas-wrapper">
                         <div id="pdf-loading" class="pdf-loading">Memuat dokumen PDF...</div>
-                        <canvas class="u-display-none" id="pdf-canvas"></canvas>
+                        <canvas id="pdf-canvas" class="pdf-page-canvas u-display-none"></canvas>
+                    </div>
+                    <div class="pdf-navigation-bar">
+                        <button type="button" id="pdf-prev" class="btn btn-secondary btn-small" disabled>Kembali</button>
+                        <span class="pdf-page-info" id="pdf-page-info">Halaman - / -</span>
+                        <button type="button" id="pdf-next" class="btn btn-secondary btn-small" disabled>Selanjutnya</button>
                     </div>
                 </div>
             @elseif($materi->isi_materi)
@@ -69,25 +72,14 @@
                 </div>
             @endif
         </section>
-
-        @if($materi->link_youtube)
-            <section class="card u-margin-top-20px">
-                <div class="card-header">
-                    <h2>Video Pembelajaran</h2>
-                </div>
-                <a href="{{ $materi->link_youtube }}" target="_blank" class="btn btn-secondary">
-                    ▶ Tonton Video di YouTube ↗
-                </a>
-            </section>
-        @endif
     </div>
 
     <!-- KANAN: DETAIL INFORMASI -->
-    <div>
+    <div class="u-display-flex u-flex-direction-column u-gap-20px">
         <section class="card">
             <div class="card-header">
                 <h2>Informasi Materi</h2>
-                <span class="badge">Kelas {{ $materi->kelas ?? '-' }}</span>
+                <span class="badge">Kelas {{ $materi->kelasTerkait->pluck('nama_kelas')->join(', ') ?: '-' }}</span>
             </div>
 
             <dl class="identity">
@@ -101,7 +93,7 @@
                 </div>
                 <div>
                     <dt>Kelas</dt>
-                    <dd>{{ $materi->kelas ?? '-' }}</dd>
+                    <dd>{{ $materi->kelasTerkait->pluck('nama_kelas')->join(', ') ?: '-' }}</dd>
                 </div>
             </dl>
 
@@ -112,6 +104,17 @@
                 </p>
             </div>
         </section>
+
+        @if($materi->link_youtube)
+            <section class="card">
+                <div class="card-header">
+                    <h2>Video Pembelajaran</h2>
+                </div>
+                <a href="{{ $materi->link_youtube }}" target="_blank" class="btn btn-secondary">
+                    @include('partials.icon', ['name' => 'play']) Tonton Video di YouTube @include('partials.icon', ['name' => 'external-link'])
+                </a>
+            </section>
+        @endif
     </div>
 </div>
 

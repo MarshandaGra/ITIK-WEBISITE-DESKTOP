@@ -6,7 +6,7 @@ use Illuminate\Database\Eloquent\Model;
 
 class SesiKuis extends Model
 {
-    protected $table = 'sesi_kuis';
+    protected $table = 'tr_sesi_kuis';
 
     protected $primaryKey = 'id_sesi';
     public $incrementing = true;
@@ -21,12 +21,14 @@ class SesiKuis extends Model
         'percobaan_ke',
         'waktu_mulai',
         'waktu_selesai',
+        'jumlah_pelanggaran',
     ];
 
     protected $casts = [
         'percobaan_ke' => 'integer',
         'waktu_mulai' => 'datetime',
         'waktu_selesai' => 'datetime',
+        'jumlah_pelanggaran' => 'integer',
     ];
 
     public function kuis()

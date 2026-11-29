@@ -8,6 +8,7 @@ use App\Models\Mapel;
 use App\Models\TahunAjaran;
 use App\Models\User;
 use App\Services\KelasMigrasiService;
+use App\Support\MengaturPaginasi;
 use App\Support\MenghasilkanId;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -16,11 +17,12 @@ use Illuminate\Validation\ValidationException;
 
 class KelasController extends Controller
 {
+    use MengaturPaginasi;
     use MenghasilkanId;
 
     public function index(Request $request)
     {
-        $request->validate(['tahun_ajaran' => ['nullable', 'string', 'exists:tahun_ajaran,id_tahun_ajaran']]);
+        $request->validate(['tahun_ajaran' => ['nullable', 'string', 'exists:tm_tahun_ajaran,id_tahun_ajaran']]);
         $daftarTahun = TahunAjaran::orderByDesc('nama')->get();
 
         $idTahun = $request->input('tahun_ajaran')
@@ -30,7 +32,9 @@ class KelasController extends Controller
             ->withCount('anggota')
             ->when($idTahun, fn ($query) => $query->where('id_tahun_ajaran', $idTahun))
             ->orderBy('nama_kelas')
-            ->get();
+            ->orderBy('id_kelas')
+            ->paginate($this->batasPerHalaman($request))
+            ->withQueryString();
 
         return view('admin.kelas.index', compact('kelas', 'daftarTahun', 'idTahun'));
     }
@@ -49,7 +53,7 @@ class KelasController extends Controller
         $idMapel = $validated['mapel'] ?? [];
         unset($validated['mapel']);
 
-        $validated['id_kelas'] = $this->idBerikutnya('kelas', 'id_kelas', 'KLS');
+        $validated['id_kelas'] = $this->idBerikutnya('tm_kelas', 'id_kelas', 'KLS');
         $validated['is_aktif'] = $request->boolean('is_aktif');
 
         $kelas = DB::transaction(function () use ($validated, $idMapel) {
@@ -88,8 +92,8 @@ class KelasController extends Controller
     {
         $validated = $request->validate([
             'id_user' => ['required', 'array', 'min:1'],
-            'id_user.*' => ['required', 'string', 'distinct', Rule::exists('user', 'id_user')->where('role', 'siswa')],
-            'id_kelas_tujuan' => ['required', 'string', 'exists:kelas,id_kelas'],
+            'id_user.*' => ['required', 'string', 'distinct', Rule::exists('tm_user', 'id_user')->where('role', 'siswa')],
+            'id_kelas_tujuan' => ['required', 'string', 'exists:tm_kelas,id_kelas'],
         ], [
             'id_user.required' => 'Pilih minimal satu siswa untuk dipindahkan.',
             'id_user.min' => 'Pilih minimal satu siswa untuk dipindahkan.',
@@ -150,7 +154,7 @@ class KelasController extends Controller
 
         $validated = $request->validate([
             'id_user' => ['required', 'array', 'min:1'],
-            'id_user.*' => ['required', 'string', 'distinct', Rule::exists('user', 'id_user')->where('role', 'siswa')->where('status', 'aktif')],
+            'id_user.*' => ['required', 'string', 'distinct', Rule::exists('tm_user', 'id_user')->where('role', 'siswa')->where('status', 'aktif')],
         ]);
 
         $jumlahBaru = DB::transaction(function () use ($validated, $kelas) {
@@ -159,7 +163,7 @@ class KelasController extends Controller
             foreach ($siswa as $u) {
                 if ($u->kelasDiikuti()
                     ->where('id_tahun_ajaran', $kelas->id_tahun_ajaran)
-                    ->where('kelas.id_kelas', '!=', $kelas->id_kelas)->exists()) {
+                    ->where('tm_kelas.id_kelas', '!=', $kelas->id_kelas)->exists()) {
                     $bentrok = $u;
                     break;
                 }
@@ -176,6 +180,12 @@ class KelasController extends Controller
             return count($hasil['attached']);
         });
 
+        if ($jumlahBaru === 0) {
+            return redirect()
+                ->route('admin.kelas.show', $kelas)
+                ->with('error', 'Siswa yang dipilih sudah terdaftar di '.$kelas->nama_kelas.'.');
+        }
+
         return redirect()
             ->route('admin.kelas.show', $kelas)
             ->with('success', $jumlahBaru.' siswa berhasil dimasukkan ke '.$kelas->nama_kelas.'.');
@@ -190,18 +200,18 @@ class KelasController extends Controller
                 'required',
                 'string',
                 'max:50',
-                Rule::unique('kelas', 'nama_kelas')
+                Rule::unique('tm_kelas', 'nama_kelas')
                     ->where(fn ($query) => $query->where('id_tahun_ajaran', $idTahun))
                     ->ignore($kelas?->id_kelas, 'id_kelas'),
             ],
             'tingkat' => ['required', Rule::in(['X', 'XI', 'XII'])],
             'id_tahun_ajaran' => [
-                'required', 'string', 'exists:tahun_ajaran,id_tahun_ajaran',
+                'required', 'string', 'exists:tm_tahun_ajaran,id_tahun_ajaran',
                 ...($kelas ? [Rule::in([$kelas->id_tahun_ajaran])] : []),
             ],
             'is_aktif' => ['nullable', 'boolean'],
             'mapel' => ['nullable', 'array'],
-            'mapel.*' => ['required', 'string', 'distinct', 'exists:mapel,id_mapel'],
+            'mapel.*' => ['required', 'string', 'distinct', 'exists:tm_mapel,id_mapel'],
         ], [
             'nama_kelas.unique' => 'Nama kelas itu sudah ada di tahun ajaran yang sama.',
         ]);

@@ -3,7 +3,9 @@
 namespace App\Services;
 
 use App\Models\DraftJawaban;
+use App\Models\Kuis;
 use App\Models\Mengerjakan;
+use App\Models\NilaiEssay;
 use App\Models\RemedialSiswa;
 use App\Models\SesiKuis;
 use Carbon\Carbon;
@@ -11,6 +13,11 @@ use Illuminate\Support\Facades\DB;
 
 class KuisSubmissionService
 {
+    public function __construct(
+        private KuisPenilaianService $penilaian,
+        private MateriProgressService $materiProgressService
+    ) {}
+
     public function sesiAktif(string $idKuis, string $idUser): ?SesiKuis
     {
         return SesiKuis::with('kuis')
@@ -57,10 +64,12 @@ class KuisSubmissionService
         return $jumlah;
     }
 
-    public function submit(SesiKuis $sesi, bool $hanyaKedaluwarsa = false): ?Mengerjakan
+    public function submit(SesiKuis $sesi, bool $hanyaKedaluwarsa = false, bool $isTerlambat = false): ?Mengerjakan
     {
-        return DB::transaction(function () use ($sesi, $hanyaKedaluwarsa) {
+        return DB::transaction(function () use ($sesi, $hanyaKedaluwarsa, $isTerlambat) {
+            $kuis = Kuis::whereKey($sesi->id_kuis)->lockForUpdate()->firstOrFail();
             $sesi = SesiKuis::whereKey($sesi->id_sesi)->lockForUpdate()->firstOrFail();
+            $sesi->setRelation('kuis', $kuis);
 
             if ($sesi->waktu_selesai) {
                 return null;
@@ -84,35 +93,42 @@ class KuisSubmissionService
 
             if ($sudahAda) {
                 $sesi->update(['waktu_selesai' => $waktuSelesai]);
+                $this->materiProgressService->tandaiSelesaiSetelahPostTest($kuis, $sesi->id_user);
 
                 return $sudahAda;
             }
 
-            $kuis = $sesi->kuis;
             $soal = $kuis->soal()->get();
             $draft = DraftJawaban::where('id_kuis', $sesi->id_kuis)
                 ->where('id_user', $sesi->id_user)
                 ->get()->keyBy('id_soal');
-            $totalBobot = $soal->sum(fn ($item) => (float) $item->bobot);
-            $bobotBenar = 0;
-
-            foreach ($soal as $item) {
-                $jawaban = $draft->get($item->id_soal)?->jawaban_dipilih;
-                if ($jawaban && $item->jawaban && strtoupper($jawaban) === strtoupper($item->jawaban)) {
-                    $bobotBenar += (float) $item->bobot;
-                }
-            }
+            $nilai = $this->penilaian->hitung($soal, $draft, collect());
 
             $hasil = Mengerjakan::create([
                 'id_kuis' => $sesi->id_kuis,
                 'id_user' => $sesi->id_user,
-                'nilai' => $totalBobot > 0 ? round(($bobotBenar / $totalBobot) * 100, 2) : 0,
+                'nilai' => $nilai,
                 'tanggal' => $waktuSelesai->toDateString(),
                 'percobaan_ke' => $sesi->percobaan_ke,
                 'status_pengerjaan' => 'final',
-                'status_validasi' => 'sudah divalidasi',
-                'id_validator' => $kuis->id_user ?? null,
+                'status_validasi' => $nilai === null ? 'menunggu penilaian' : 'sudah divalidasi',
+                'id_validator' => $nilai === null ? null : ($kuis->id_user ?? null),
             ]);
+
+            $this->materiProgressService->tandaiSelesaiSetelahPostTest($kuis, $sesi->id_user);
+
+            $terlambat = $isTerlambat || $sekarang->gt($batasWaktu);
+            $catatanTerlambat = $terlambat ? 'Terlambat dikumpulkan pada '.$sekarang->format('Y-m-d H:i:s') : null;
+
+            foreach ($soal->where('tipe', 'essay') as $item) {
+                NilaiEssay::create([
+                    'id_mengerjakan' => $hasil->id_mengerjakan,
+                    'id_soal' => $item->id_soal,
+                    'jawaban_teks' => $draft->get($item->id_soal)?->jawaban_teks,
+                    'nilai' => null,
+                    'catatan_guru' => $catatanTerlambat,
+                ]);
+            }
 
             if ($kuis->kategori === 'remedial') {
                 RemedialSiswa::where('id_kuis_remedial', $sesi->id_kuis)

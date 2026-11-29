@@ -4,19 +4,23 @@ namespace App\Http\Controllers\Admin;
 
 use App\Http\Controllers\Controller;
 use App\Models\Mapel;
+use App\Support\MengaturPaginasi;
 use App\Support\MenghasilkanId;
 use Illuminate\Http\Request;
 use Illuminate\Validation\Rule;
 
 class MapelController extends Controller
 {
+    use MengaturPaginasi;
     use MenghasilkanId;
 
-    public function index()
+    public function index(Request $request)
     {
         $mapel = Mapel::withCount(['kelas', 'kuis', 'materi'])
             ->orderBy('kode_mapel')
-            ->get();
+            ->orderBy('id_mapel')
+            ->paginate($this->batasPerHalaman($request))
+            ->withQueryString();
 
         return view('admin.mapel.index', compact('mapel'));
     }
@@ -30,7 +34,7 @@ class MapelController extends Controller
     {
         $validated = $this->validasi($request);
 
-        $validated['id_mapel'] = $this->idBerikutnya('mapel', 'id_mapel', 'MP');
+        $validated['id_mapel'] = $this->idBerikutnya('tm_mapel', 'id_mapel', 'MP');
 
         Mapel::create($validated);
 
@@ -46,6 +50,19 @@ class MapelController extends Controller
 
     public function update(Request $request, Mapel $mapel)
     {
+        if (! $request->has('nama_mapel')) {
+            $isAktif = $request->has('is_aktif')
+                ? $request->boolean('is_aktif')
+                : ! $mapel->is_aktif;
+
+            $mapel->update(['is_aktif' => $isAktif]);
+            $statusText = $isAktif ? 'diaktifkan' : 'dinonaktifkan';
+
+            return redirect()
+                ->route('admin.mapel.index')
+                ->with('success', "Mata pelajaran {$mapel->nama_mapel} berhasil {$statusText}.");
+        }
+
         $validated = $this->validasi($request, $mapel->id_mapel);
 
         $mapel->update($validated);
@@ -67,14 +84,20 @@ class MapelController extends Controller
                 'string',
                 'max:20',
                 'alpha_dash',
-                Rule::unique('mapel', 'kode_mapel')->ignore($kecuali, 'id_mapel'),
+                Rule::unique('tm_mapel', 'kode_mapel')->ignore($kecuali, 'id_mapel'),
             ],
-            'nama_mapel' => ['required', 'string', 'max:100'],
+            'nama_mapel' => [
+                'required',
+                'string',
+                'max:100',
+                Rule::unique('tm_mapel', 'nama_mapel')->ignore($kecuali, 'id_mapel'),
+            ],
             'deskripsi' => ['nullable', 'string'],
             'is_aktif' => ['nullable', 'boolean'],
         ], [
             'kode_mapel.unique' => 'Kode mata pelajaran sudah digunakan.',
             'kode_mapel.alpha_dash' => 'Kode hanya boleh berisi huruf, angka, tanda hubung, atau garis bawah.',
+            'nama_mapel.unique' => 'Nama mata pelajaran sudah digunakan.',
         ]);
 
         $validated['kode_mapel'] = strtoupper($validated['kode_mapel']);

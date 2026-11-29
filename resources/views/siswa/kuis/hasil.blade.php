@@ -8,34 +8,35 @@
 @section('content')
 @php
     $lulus = $lulus ?? ($hasil->nilai !== null && $kuis->kkm !== null && (float) $hasil->nilai >= (float) $kuis->kkm);
+    $menungguPenilaian = $hasil->status_validasi === 'menunggu penilaian';
 @endphp
 
 <div class="page-heading">
     <div>
-        <a href="{{ route('siswa.kuis.index') }}" class="btn btn-secondary u-display-inline-block u-margin-bottom-10px">
-            ← Kembali
-        </a>
         <h1>Hasil Kuis</h1>
         <p>{{ $kuis->judul }}</p>
     </div>
     <div class="actions">
         @php
             $katKuis = strtolower(trim($kuis->kategori ?? ''));
-            $bolehUlang = in_array($katKuis, ['kuis harian', 'pre-test', 'pass-test']);
+            $bolehUlang = $kuis->bolehDiulang() && in_array($katKuis, ['kuis harian', 'pre-test', 'post-test']);
         @endphp
 
-        @if(!$lulus && $bolehUlang)
-            <a href="{{ route('siswa.kuis.mulai', $kuis->id_kuis) }}" class="btn btn-warning">
-                ↻ Kerjakan Ulang Kuis
+        @if($katKuis === 'pre-test' && isset($materiTerkait))
+            <a href="{{ route('siswa.materi.show', $materiTerkait->id_materi) }}" class="btn">
+                Buka Materi Pembelajaran @include('partials.icon', ['name' => 'arrow-right'])
             </a>
-        @elseif(!$lulus && $katKuis === 'ulangan')
+        @endif
+        @if(!$menungguPenilaian && !$lulus && $bolehUlang)
+            <a href="{{ route('siswa.kuis.mulai', $kuis->id_kuis) }}" class="btn btn-warning">
+                @include('partials.icon', ['name' => 'rotate-ccw']) Kerjakan Ulang Kuis
+            </a>
+        @elseif(!$menungguPenilaian && !$lulus && $katKuis === 'ulangan')
             <a href="{{ route('siswa.remedial.index') }}" class="btn btn-warning">
                 Lihat Tugas Remedial
             </a>
         @endif
-        <a href="{{ route('siswa.kuis.index') }}" class="btn btn-secondary">
-            Daftar Kuis
-        </a>
+        <x-tombol-kembali :fallback="route('siswa.kuis.index')" />
     </div>
 </div>
 
@@ -43,32 +44,37 @@
     <!-- KIRI: KARTU NILAI -->
     <section class="card score-card">
         <span class="muted small">Nilai Akhir Kamu</span>
-        <div class="score-number {{ $lulus ? '' : 'gagal' }}">
-            {{ $hasil->nilai }}
+        <div class="score-number {{ $menungguPenilaian ? 'pending' : ($lulus ? '' : 'gagal') }}">
+            {{ $menungguPenilaian ? '—' : $hasil->nilai }}
         </div>
 
         <div>
-            @if($lulus)
-                <span class="badge badge-success">✓ Lulus (≥ KKM {{ $kuis->kkm ?? '-' }})</span>
+            @if($menungguPenilaian)
+                <span class="badge">Menunggu penilaian</span>
+                <p class="essay-review-note">Nilai akhir tersedia setelah seluruh essay dinilai oleh guru.</p>
+            @elseif($lulus)
+                <span class="badge badge-success">@include('partials.icon', ['name' => 'check']) Lulus (≥ KKM {{ $kuis->kkm ?? '-' }})</span>
             @else
-                <span class="badge badge-warning">⚠️ Tidak Lulus (&lt; KKM {{ $kuis->kkm ?? '-' }})</span>
+                <span class="badge badge-warning">@include('partials.icon', ['name' => 'alert-triangle']) Tidak Lulus (&lt; KKM {{ $kuis->kkm ?? '-' }})</span>
             @endif
         </div>
 
+        @if($tampilDetail ?? false)
         <div class="eval-stats">
-            <div class="eval-stat-box">
-                <div class="eval-stat-num u-color-166534">{{ $totalBenar ?? 0 }}</div>
+            <div class="eval-stat-box eval-stat-box--benar">
+                <div class="eval-stat-num eval-stat-num--benar">{{ $totalBenar ?? 0 }}</div>
                 <div class="eval-stat-label">Jawaban Benar</div>
             </div>
-            <div class="eval-stat-box">
-                <div class="eval-stat-num u-color-991b1b">{{ $totalSalah ?? 0 }}</div>
+            <div class="eval-stat-box eval-stat-box--salah">
+                <div class="eval-stat-num eval-stat-num--salah">{{ $totalSalah ?? 0 }}</div>
                 <div class="eval-stat-label">Jawaban Salah</div>
             </div>
-            <div class="eval-stat-box">
-                <div class="eval-stat-num u-color-var---purple">{{ count($soal ?? []) }}</div>
+            <div class="eval-stat-box eval-stat-box--total">
+                <div class="eval-stat-num eval-stat-num--total">{{ count($soal ?? []) }}</div>
                 <div class="eval-stat-label">Total Butir Soal</div>
             </div>
         </div>
+        @endif
     </section>
 
     <!-- KANAN: DETAIL KUIS -->
@@ -100,16 +106,35 @@
 </div>
 
 <!-- EVALUASI SOAL BENAR & SALAH -->
-@if(isset($soal) && $soal->isNotEmpty())
+@if($tampilDetail ?? false)
+    @if(isset($soal) && $soal->isNotEmpty())
     <section class="card">
         <div class="card-header">
             <div>
-                <h2>📋 Evaluasi Soal (Benar &amp; Salah)</h2>
+                <h2>Evaluasi Soal</h2>
                 <p class="muted">Pelajari butir soal untuk mengevaluasi pemahaman materi Anda.</p>
             </div>
         </div>
 
         @foreach($soal as $itemSoal)
+            @if($itemSoal->tipe === 'essay')
+                <div class="soal-card essay-review" data-essay-review="{{ $itemSoal->id_soal }}">
+                    <div class="soal-card-header">
+                        <div class="soal-card-title">Soal #{{ $loop->iteration }}</div>
+                        <span class="badge">Essay</span>
+                    </div>
+                    <div class="soal-pertanyaan">
+                        <div>{{ $itemSoal->pertanyaan }}</div>
+                        @if ($itemSoal->gambar)
+                            <div class="soal-gambar-wrap">
+                                <img src="{{ asset('storage/' . $itemSoal->gambar) }}" alt="{{ Str::limit(strip_tags($itemSoal->pertanyaan), 60) }}" class="soal-gambar">
+                            </div>
+                        @endif
+                    </div>
+                    <p class="essay-review-note">Soal essay dinilai oleh guru berdasarkan bobot {{ $itemSoal->bobot }}.</p>
+                </div>
+                @continue
+            @endif
             @php
                 $jawabanDipilih = $draftJawaban->get($itemSoal->id_soal)?->jawaban_dipilih;
                 $kunciBenar = $itemSoal->jawaban ? strtoupper($itemSoal->jawaban) : null;
@@ -131,16 +156,21 @@
                     </div>
 
                     @if($isBenar)
-                        <span class="badge badge-success">✓ Jawaban Benar (+{{ $itemSoal->bobot ?? 0 }}%)</span>
+                        <span class="badge badge-success">@include('partials.icon', ['name' => 'check']) Jawaban Benar (+{{ $itemSoal->bobot ?? 0 }}%)</span>
                     @elseif($jawabanDipilih)
-                        <span class="badge badge-warning">✗ Jawaban Salah (Kamu pilih: {{ strtoupper($jawabanDipilih) }})</span>
+                        <span class="badge badge-warning">@include('partials.icon', ['name' => 'x']) Jawaban Salah (Kamu pilih: {{ strtoupper($jawabanDipilih) }})</span>
                     @else
-                        <span class="badge badge-muted">○ Tidak Dijawab</span>
+                        <span class="badge badge-muted">@include('partials.icon', ['name' => 'info']) Tidak Dijawab</span>
                     @endif
                 </div>
 
                 <div class="soal-pertanyaan">
-                    {{ $itemSoal->pertanyaan }}
+                    <div>{{ $itemSoal->pertanyaan }}</div>
+                    @if ($itemSoal->gambar)
+                        <div class="soal-gambar-wrap">
+                            <img src="{{ asset('storage/' . $itemSoal->gambar) }}" alt="{{ Str::limit(strip_tags($itemSoal->pertanyaan), 60) }}" class="soal-gambar">
+                        </div>
+                    @endif
                 </div>
 
                 <div class="opsi-review-list">
@@ -162,11 +192,11 @@
                                 <div class="u-flex-1">{{ $teksOpsi }}</div>
 
                                 @if($isKunci && $isDipilihSiswa)
-                                    <span class="opsi-status-text kunci">✓ Pilihan Kamu (Benar)</span>
+                                    <span class="opsi-status-text kunci">@include('partials.icon', ['name' => 'check']) Pilihan Kamu (Benar)</span>
                                 @elseif($isKunci)
-                                    <span class="opsi-status-text kunci">✓ Kunci Jawaban</span>
+                                    <span class="opsi-status-text kunci">@include('partials.icon', ['name' => 'check']) Kunci Jawaban</span>
                                 @elseif($isDipilihSiswa)
-                                    <span class="opsi-status-text jawaban-kamu">✗ Pilihan Kamu (Salah)</span>
+                                    <span class="opsi-status-text jawaban-kamu">@include('partials.icon', ['name' => 'x']) Pilihan Kamu (Salah)</span>
                                 @endif
                             </div>
                         @endif
@@ -174,6 +204,12 @@
                 </div>
             </div>
         @endforeach
+    </section>
+    @endif
+@else
+    {{-- Evaluasi tidak ditampilkan sesuai pengaturan kuis --}}
+    <section class="card">
+        <p class="muted">Evaluasi per soal tidak tersedia untuk kuis ini.</p>
     </section>
 @endif
 

@@ -3,9 +3,10 @@
 namespace App\Http\Controllers;
 
 use App\Models\Kuis;
+use App\Models\Mengerjakan;
 use App\Models\Remedial;
 use App\Models\RemedialSiswa;
-use App\Models\Mengerjakan;
+use App\Support\MengaturPaginasi;
 use App\Support\MenghasilkanId;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
@@ -13,11 +14,13 @@ use Illuminate\Support\Facades\DB;
 
 class RemedialController extends Controller
 {
+    use MengaturPaginasi;
     use MenghasilkanId;
+
     /**
      * Menampilkan daftar kuis remedial.
      */
-    public function index()
+    public function index(Request $request)
     {
         $remedials = Remedial::with([
             'kuisRemedial.soal',
@@ -27,7 +30,8 @@ class RemedialController extends Controller
                 $q->whereRaw('LOWER(TRIM(kategori)) = ?', ['ulangan']);
             })
             ->latest('id_remedial')
-            ->get();
+            ->paginate($this->batasPerHalaman($request))
+            ->withQueryString();
 
         return view(
             'guru.remedial.index',
@@ -71,7 +75,7 @@ class RemedialController extends Controller
             'id_kuis_asal' => [
                 'required',
                 'string',
-                'exists:kuis,id_kuis',
+                'exists:tm_kuis,id_kuis',
             ],
 
             'alokasi_waktu' => [
@@ -87,6 +91,17 @@ class RemedialController extends Controller
                 'min:0',
                 'max:100',
             ],
+        ], [
+            'judul.required' => 'Judul kuis remedial wajib diisi.',
+            'judul.max' => 'Judul kuis remedial tidak boleh lebih dari 150 karakter.',
+            'id_kuis_asal.required' => 'Kuis asal (ulangan) wajib dipilih.',
+            'id_kuis_asal.exists' => 'Kuis asal yang dipilih tidak ditemukan.',
+            'alokasi_waktu.integer' => 'Alokasi waktu harus berupa angka menit.',
+            'alokasi_waktu.min' => 'Alokasi waktu minimal 1 menit.',
+            'alokasi_waktu.max' => 'Alokasi waktu maksimal 300 menit.',
+            'kkm.numeric' => 'Nilai KKM harus berupa angka.',
+            'kkm.min' => 'Nilai KKM minimal 0.',
+            'kkm.max' => 'Nilai KKM maksimal 100.',
         ]);
 
         /*
@@ -97,12 +112,11 @@ class RemedialController extends Controller
             ->where('is_aktif', true)
             ->first();
 
-        if (!$kuisAsal) {
+        if (! $kuisAsal) {
             return back()
                 ->withInput()
                 ->withErrors([
-                    'id_kuis_asal' =>
-                        'Kuis asal tidak ditemukan atau sudah tidak aktif.',
+                    'id_kuis_asal' => 'Kuis asal tidak ditemukan atau sudah tidak aktif.',
                 ]);
         }
 
@@ -110,8 +124,7 @@ class RemedialController extends Controller
             return back()
                 ->withInput()
                 ->withErrors([
-                    'id_kuis_asal' =>
-                        'Tugas remedial hanya dapat dibuat untuk kuis dengan kategori Ulangan.',
+                    'id_kuis_asal' => 'Tugas remedial hanya dapat dibuat untuk kuis dengan kategori Ulangan.',
                 ]);
         }
 
@@ -123,7 +136,7 @@ class RemedialController extends Controller
         /*
          * Buat ID kuis.
          */
-        $idKuis = $this->idBerikutnya('kuis', 'id_kuis', 'K');
+        $idKuis = $this->idBerikutnya('tm_kuis', 'id_kuis', 'K');
 
         DB::transaction(function () use (
             $validated,
@@ -143,11 +156,9 @@ class RemedialController extends Controller
 
                 'kategori' => 'remedial',
 
-                'alokasi_waktu' =>
-                    $validated['alokasi_waktu'] ?? null,
+                'alokasi_waktu' => $validated['alokasi_waktu'] ?? null,
 
-                'kkm' =>
-                    $validated['kkm'] ?? null,
+                'kkm' => $validated['kkm'] ?? null,
 
                 /*
                  * Remedial tidak menggunakan
@@ -176,8 +187,7 @@ class RemedialController extends Controller
             Remedial::create([
                 'id_kuis_remedial' => $kuis->id_kuis,
 
-                'id_kuis_asal' =>
-                    $validated['id_kuis_asal'],
+                'id_kuis_asal' => $validated['id_kuis_asal'],
             ]);
         });
 
@@ -204,8 +214,9 @@ class RemedialController extends Controller
 
             $siswa = $item->mengerjakanAsal?->id_user;
 
-            if (!$siswa) {
+            if (! $siswa) {
                 $item->hasilRemedial = null;
+
                 return;
             }
 
@@ -234,7 +245,7 @@ class RemedialController extends Controller
 
         $kuisAsal = $remedial->kuisAsal;
 
-        if (!$kuisAsal) {
+        if (! $kuisAsal) {
             return back()->with('error', 'Kuis asal tidak ditemukan.');
         }
 
@@ -278,7 +289,13 @@ class RemedialController extends Controller
 
         $request->validate([
             'id_mengerjakan' => 'required|array|min:1',
-            'id_mengerjakan.*' => 'required|integer|exists:mengerjakan,id_mengerjakan',
+            'id_mengerjakan.*' => 'required|integer|exists:tr_mengerjakan,id_mengerjakan',
+        ], [
+            'id_mengerjakan.required' => 'Pilih minimal satu siswa untuk diberikan tugas remedial.',
+            'id_mengerjakan.min' => 'Pilih minimal satu siswa untuk diberikan tugas remedial.',
+            'id_mengerjakan.array' => 'Data siswa tidak valid.',
+            'id_mengerjakan.*.integer' => 'Data hasil pengerjaan siswa tidak valid.',
+            'id_mengerjakan.*.exists' => 'Hasil pengerjaan siswa tidak ditemukan.',
         ]);
 
         DB::transaction(function () use ($request, $remedial) {

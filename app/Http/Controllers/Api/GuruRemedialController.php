@@ -30,7 +30,7 @@ class GuruRemedialController extends Controller
         $validated = $request->validate([
             'judul' => ['required', 'string', 'max:150'],
             'deskripsi' => ['nullable', 'string'],
-            'id_kuis_asal' => ['required', 'string', 'exists:kuis,id_kuis'],
+            'id_kuis_asal' => ['required', 'string', 'exists:tm_kuis,id_kuis'],
             'alokasi_waktu' => ['nullable', 'integer', 'min:1', 'max:300'],
             'kkm' => ['nullable', 'numeric', 'min:0', 'max:100'],
         ]);
@@ -43,7 +43,7 @@ class GuruRemedialController extends Controller
             ->whereNotNull('kkm')
             ->first();
 
-        if (!$kuisAsal) {
+        if (! $kuisAsal) {
             throw ValidationException::withMessages([
                 'id_kuis_asal' => ['Kuis asal tidak aktif, belum terbit, atau tidak memenuhi syarat remedial.'],
             ]);
@@ -97,13 +97,12 @@ class GuruRemedialController extends Controller
     {
         $kuisAsal = $remedial->kuisAsal;
 
-        abort_if(!$kuisAsal || $kuisAsal->kkm === null, 404);
+        abort_if(! $kuisAsal || $kuisAsal->kkm === null, 404);
 
         $hasilSiswa = Mengerjakan::query()
             ->with('siswa:id_user,nama_lengkap,nomor_induk,kelas')
             ->where('id_kuis', $kuisAsal->id_kuis)
             ->where('status_pengerjaan', 'final')
-            ->where('status_validasi', 'sudah divalidasi')
             ->whereNotNull('nilai')
             ->where('nilai', '<', $kuisAsal->kkm)
             ->whereDoesntHave('remedialSiswa', function (Builder $query) use ($remedial): void {
@@ -112,8 +111,11 @@ class GuruRemedialController extends Controller
             ->orderBy('nilai')
             ->paginate(20);
 
+        $paginated = $hasilSiswa->toArray();
+        $payload = array_merge($hasilSiswa->items(), $paginated);
+
         return response()->json([
-            'data' => $hasilSiswa,
+            'data' => $payload,
             'kuis_asal' => [
                 'id_kuis' => $kuisAsal->id_kuis,
                 'judul' => $kuisAsal->judul,
@@ -126,7 +128,7 @@ class GuruRemedialController extends Controller
     {
         $validated = $request->validate([
             'id_mengerjakan' => ['required', 'array', 'min:1'],
-            'id_mengerjakan.*' => ['required', 'integer', 'distinct', 'exists:mengerjakans,id_mengerjakan'],
+            'id_mengerjakan.*' => ['required', 'integer', 'distinct', 'exists:tr_mengerjakan,id_mengerjakan'],
         ]);
 
         $ditugaskan = DB::transaction(function () use ($validated, $remedial, $request): int {
@@ -143,14 +145,18 @@ class GuruRemedialController extends Controller
                     abort(404);
                 }
 
+                if ($hasil->status_pengerjaan !== 'final') {
+                    abort(409, 'Pengerjaan siswa belum selesai.');
+                }
+
                 if (
-                    $hasil->status_pengerjaan !== 'final' ||
-                    $hasil->status_validasi !== 'sudah divalidasi' ||
                     $hasil->nilai === null ||
                     $hasil->kuis->kkm === null ||
                     $hasil->nilai >= $hasil->kuis->kkm
                 ) {
-                    continue;
+                    throw ValidationException::withMessages([
+                        'id_mengerjakan' => ['Remedial hanya dapat diberikan kepada siswa dengan nilai di bawah KKM.'],
+                    ]);
                 }
 
                 $assignment = RemedialSiswa::firstOrCreate(

@@ -6,49 +6,72 @@
     <meta name="csrf-token" content="{{ csrf_token() }}">
 
     <title>{{ $kuis->judul }} - ITIK</title>
-
-
+    @include('partials.favicon')
+    <script src="{{ asset('js/theme-init.js') }}"></script>
+    <script src="{{ asset('js/aksesibilitas-init.js') }}"></script>
+    <link rel="stylesheet" href="{{ asset('css/theme.css') }}">
+    <link rel="stylesheet" href="{{ asset('css/icons.css') }}">
     <link rel="stylesheet" href="{{ asset('css/siswa/kuis/kerjakan.css') }}">
     <link rel="stylesheet" href="{{ asset('css/utilities.css') }}">
+    <link rel="stylesheet" href="{{ asset('css/aksesibilitas.css') }}">
 </head>
 
 <body>
 
-<div class="layout">
+<!-- MODAL AWAL: MULAI UJIAN & KUNCI LAYAR PENUH -->
+<div id="fullscreenModal" class="fullscreen-modal-overlay">
+    <div class="fullscreen-modal-card">
+        <div class="fullscreen-modal-icon">@include('partials.icon', ['name' => 'lock'])</div>
+        <h2>Ujian Moda Layar Penuh (CBT)</h2>
+        <p>
+            Untuk menjaga integritas dan ketertiban ujian, Anda wajib mengaktifkan mode layar penuh.
+            Segala bentuk perpindahan tab, jendela, atau keluar dari layar penuh akan dicatat sebagai pelanggaran.
+        </p>
+        <p class="fullscreen-modal-sub">
+            Maksimal toleransi: <strong>{{ \App\Http\Controllers\SiswaKuisController::BATAS_PELANGGARAN }} kali</strong> pelanggaran sebelum ujian dikumpulkan otomatis.
+        </p>
+        <button type="button" id="btnMulaiLayarPenuh" class="btn-fullscreen-start">
+            Mulai Ujian &amp; Kunci Layar Penuh
+        </button>
+    </div>
+</div>
 
-    <!-- SIDEBAR CBT (NAVIGASI LUAR DITUTUP) -->
+<!-- OVERLAY MERAH: PERINGATAN PELANGGARAN -->
+<div id="pelanggaranOverlay" class="pelanggaran-overlay is-cbt-hidden" role="alert" aria-live="assertive">
+    <div class="pelanggaran-card">
+        <div class="pelanggaran-icon">@include('partials.icon', ['name' => 'alert-triangle'])</div>
+        <h2 class="pelanggaran-text">
+            <span id="pelanggaranPesan">PERINGATAN (0/{{ \App\Http\Controllers\SiswaKuisController::BATAS_PELANGGARAN }}): Anda terdeteksi keluar dari layar penuh atau berpindah jendela. Segera kembali ke mode layar penuh.</span>
+        </h2>
+        <button type="button" id="btnKembaliLayarPenuh" class="btn-warning-action">
+            Kembali ke Layar Penuh
+        </button>
+    </div>
+</div>
 
-    <aside class="sidebar u-background-linear-gradient-180deg-2c285a-1b173d">
-
-        <div class="logo">
-            <div class="logo-icon u-background-rgba-255-255-255-0p1 u-border-color-rgba-255-255-255-0p25">IT</div>
-
-            <div>
-                <h2>ITIK CBT</h2>
-                <span>Moda Ujian Aktif</span>
-            </div>
+<!-- OVERLAY KONFIRMASI KUMPULKAN KUIS -->
+<div id="konfirmasiSubmitOverlay" class="fullscreen-modal-overlay is-cbt-hidden" role="dialog" aria-modal="true" aria-labelledby="konfirmasiSubmitJudul">
+    <div class="fullscreen-modal-card">
+        <div class="fullscreen-modal-icon">@include('partials.icon', ['name' => 'circle-check'])</div>
+        <h2 id="konfirmasiSubmitJudul">Yakin ingin mengumpulkan kuis?</h2>
+        <p>
+            Pastikan Anda sudah yakin dengan seluruh jawaban. Setelah dikumpulkan, jawaban tidak dapat diubah lagi.
+        </p>
+        <p class="konfirmasi-submit-ringkasan">
+            <strong id="konfirmasiTerjawab">0</strong> dari <strong>{{ $soal->count() }}</strong> soal telah terjawab.
+        </p>
+        <div class="konfirmasi-submit-actions">
+            <button type="button" id="btnBatalKumpul" class="btn-konfirmasi-batal">
+                Periksa Lagi
+            </button>
+            <button type="button" id="btnYaKumpul" class="btn-konfirmasi-ya">
+                Ya, Kumpulkan
+            </button>
         </div>
+    </div>
+</div>
 
-        <div class="u-background-rgba-255-75-75-0p18 u-border-1px-solid-rgba-255-100-100-0p4 u-border-radius-16px u-padding-18px-16px u-margin-bottom-25px u-text-align-center">
-            <div class="u-font-size-28px u-margin-bottom-6px">🔒</div>
-            <div class="u-font-weight-bold u-font-size-15px u-color-ffb8b8 u-margin-bottom-6px">Navigasi Dikunci</div>
-            <p class="u-font-size-13px u-color-e0dcf8 u-line-height-1p5 u-margin-0">
-                Semua menu luar dinonaktifkan demi integritas ujian. Harap selesaikan kuis hingga tuntas.
-            </p>
-        </div>
-
-        <div class="menu-title u-color-9f9ac7">
-            Panduan Peserta
-        </div>
-
-        <div class="u-font-size-13px u-color-c4c0e6 u-line-height-1p6">
-            <p class="u-margin-bottom-12px">✓ Jawaban tersimpan otomatis saat memilih opsi.</p>
-            <p class="u-margin-bottom-12px">✓ Jangan menutup browser atau berpindah tab.</p>
-            <p class="u-margin-bottom-0">✓ Klik tombol <strong>Kumpulkan kuis</strong> jika sudah selesai.</p>
-        </div>
-
-    </aside>
-
+<div class="layout is-cbt-hidden" id="cbtLayout">
 
     <!-- CONTENT -->
 
@@ -84,7 +107,13 @@
 
             <div class="section-card">
 
-                <form id="formKuis" data-jawaban-url="{{ route('siswa.kuis.jawaban', $kuis->id_kuis) }}">
+                <div id="cbtStatusBanner" class="cbt-status-banner is-cbt-hidden" role="alert" aria-live="polite"></div>
+
+                <form id="formKuis"
+                    data-jawaban-url="{{ route('siswa.kuis.jawaban', $kuis->id_kuis) }}"
+                    data-pelanggaran-url="{{ route('siswa.kuis.pelanggaran', $kuis->id_kuis) }}"
+                    data-hasil-url="{{ route('siswa.kuis.hasil', $kuis->id_kuis) }}"
+                    data-batas="{{ \App\Http\Controllers\SiswaKuisController::BATAS_PELANGGARAN }}">
 
                     @forelse ($soal as $index => $item)
 
@@ -93,13 +122,46 @@
                                 $draftJawaban[$item->id_soal]->jawaban_dipilih ?? null;
                         @endphp
 
-                        <div class="soal-item" id="soal-{{ $item->id_soal }}">
+                        <div class="soal-item {{ $index === 0 ? '' : 'is-cbt-hidden' }}" id="soal-{{ $item->id_soal }}" data-soal-index="{{ $index }}" data-soal-id="{{ $item->id_soal }}">
 
                             <div class="soal-head">
                                 <div class="soal-no">{{ $index + 1 }}</div>
-                                <div class="soal-text">{{ $item->pertanyaan }}</div>
+                                <div class="soal-text" id="judul-soal-{{ $item->id_soal }}" tabindex="-1" aria-label="Soal {{ $index + 1 }} dari {{ $soal->count() }}: {{ Str::limit(strip_tags($item->pertanyaan), 120) }}">
+                                    <div>{{ $item->pertanyaan }}</div>
+                                    @if ($item->gambar)
+                                        <div class="soal-gambar-wrap">
+                                            <img src="{{ asset('storage/' . $item->gambar) }}" alt="{{ Str::limit(strip_tags($item->pertanyaan), 60) }}" class="soal-gambar">
+                                        </div>
+                                    @endif
+                                </div>
                             </div>
 
+                            <div class="soal-toolbar">
+                                <button
+                                    type="button"
+                                    class="btn-bacakan-soal"
+                                    data-soal-id="{{ $item->id_soal }}"
+                                    aria-pressed="false"
+                                >
+                                    <svg viewBox="0 0 24 24" aria-hidden="true">
+                                        <path d="M11 5L6 9H2v6h4l5 4V5z" />
+                                        <path d="M15.54 8.46a5 5 0 0 1 0 7.07" />
+                                        <path d="M19.07 4.93a10 10 0 0 1 0 14.14" />
+                                    </svg>
+                                    <span class="btn-bacakan-soal-label">Bacakan soal</span>
+                                </button>
+                            </div>
+
+                            @if ($item->tipe === 'essay')
+                                <div class="essay-entry">
+                                    <label for="essay-{{ $item->id_soal }}">Jawaban essay</label>
+                                    <textarea id="essay-{{ $item->id_soal }}"
+                                        name="jawaban_teks[{{ $item->id_soal }}]"
+                                        form="form-kuis" rows="6"
+                                        data-essay-answer data-soal="{{ $item->id_soal }}"
+                                        aria-describedby="essay-submit-note">{{ old('jawaban_teks.'.$item->id_soal, $draftJawaban->get($item->id_soal)?->jawaban_teks) }}</textarea>
+                                </div>
+                            @else
                             <div class="opsi-list">
 
                                 <label class="opsi">
@@ -160,12 +222,9 @@
                                 @endif
 
                             </div>
+                            @endif
 
                         </div>
-
-                        @if (! $loop->last)
-                            <hr class="soal-divider">
-                        @endif
 
                     @empty
 
@@ -174,6 +233,20 @@
                     @endforelse
 
                 </form>
+
+                @if ($soal->isNotEmpty())
+                    <div class="soal-nav-actions" aria-label="Navigasi antar soal">
+                        <button type="button" id="btnSoalSebelumnya" class="btn-soal-nav" disabled>
+                            @include('partials.icon', ['name' => 'arrow-left']) Sebelumnya
+                        </button>
+                        <span class="soal-nav-indikator" id="indikatorSoalAktif" aria-live="polite">
+                            Soal 1 dari {{ $soal->count() }}
+                        </span>
+                        <button type="button" id="btnSoalBerikutnya" class="btn-soal-nav" @disabled($soal->count() <= 1)>
+                            Berikutnya @include('partials.icon', ['name' => 'arrow-right'])
+                        </button>
+                    </div>
+                @endif
 
             </div>
 
@@ -211,11 +284,19 @@
                         <span id="jumlahTerjawab">0</span> dari {{ $soal->count() }} soal terjawab
                     </div>
 
-                    <div class="nav-grid">
+                    <div class="nav-grid" role="navigation" aria-label="Daftar nomor soal">
                         @foreach ($soal as $index => $item)
-                            <a href="#soal-{{ $item->id_soal }}" data-nav="{{ $item->id_soal }}">
-                                {{ $index + 1 }}
-                            </a>
+                            <button
+                                type="button"
+                                class="nav-soal-btn {{ $index === 0 ? 'active' : '' }}"
+                                data-nav="{{ $item->id_soal }}"
+                                data-soal-index="{{ $index }}"
+                                aria-label="Soal {{ $index + 1 }}"
+                                @if ($index === 0) aria-current="step" @endif
+                            >
+                                <span class="nav-soal-angka">{{ $index + 1 }}</span>
+                                <span class="nav-soal-ikon" aria-hidden="true">@include('partials.icon', ['name' => 'check'])</span>
+                            </button>
                         @endforeach
                     </div>
 
@@ -225,8 +306,22 @@
                 <div class="section-card">
 
                     <p class="submit-note">
-                        Jawabanmu tersimpan otomatis. Kumpulkan kuis setelah semua soal selesai dikerjakan.
+                        Jawaban pilihan ganda tersimpan otomatis. Kumpulkan kuis setelah selesai dikerjakan.
                     </p>
+                    @if ($soal->contains('tipe', 'essay'))
+                        <p class="submit-note essay-submit-note" id="essay-submit-note">
+                            Jawaban essay tidak tersimpan otomatis. Klik Kumpulkan kuis sebelum waktu habis.
+                            Jawaban essay yang belum dikumpulkan dapat hilang saat halaman dimuat ulang,
+                            waktu habis, atau kuis dikumpulkan otomatis karena pelanggaran.
+                        </p>
+                    @endif
+                    @if ($errors->any())
+                        <div class="submit-note essay-submit-note" role="alert">
+                            @foreach ($errors->all() as $error)
+                                <p>{{ $error }}</p>
+                            @endforeach
+                        </div>
+                    @endif
 
                     <form
                         id="form-kuis"
@@ -250,6 +345,7 @@
 </div>
 
 
+<script defer src="{{ asset('js/aksesibilitas.js') }}"></script>
 <script defer src="{{ asset('js/siswa/kuis/kerjakan.js') }}"></script>
 
 </body>

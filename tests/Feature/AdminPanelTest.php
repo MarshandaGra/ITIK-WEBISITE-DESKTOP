@@ -10,6 +10,7 @@ use App\Models\TahunAjaran;
 use App\Models\User;
 use App\Services\KelasMigrasiService;
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Database\QueryException;
 use Illuminate\Database\Schema\Blueprint;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
@@ -69,6 +70,7 @@ class AdminPanelTest extends TestCase
             $table->date('tanggal_mulai')->nullable();
             $table->date('tanggal_selesai')->nullable();
             $table->boolean('is_aktif')->default(false);
+            $table->tinyInteger('aktif_unik')->storedAs('CASE WHEN is_aktif = 1 THEN 1 ELSE NULL END')->unique();
             $table->timestamps();
         });
 
@@ -78,6 +80,7 @@ class AdminPanelTest extends TestCase
             $table->string('nama_mapel', 100);
             $table->text('deskripsi')->nullable();
             $table->boolean('is_aktif')->default(true);
+            $table->string('tampil_jawaban', 20)->default('setelah_submit');
             $table->timestamps();
         });
 
@@ -87,6 +90,7 @@ class AdminPanelTest extends TestCase
             $table->string('tingkat', 10);
             $table->string('id_tahun_ajaran', 50);
             $table->boolean('is_aktif')->default(true);
+            $table->string('tampil_jawaban', 20)->default('setelah_submit');
             $table->timestamps();
             $table->unique(['nama_kelas', 'id_tahun_ajaran']);
             $table->foreign('id_tahun_ajaran')->references('id_tahun_ajaran')->on('tahun_ajaran')->restrictOnDelete();
@@ -140,6 +144,7 @@ class AdminPanelTest extends TestCase
             $table->string('status_publikasi', 20)->default('draft');
             $table->string('id_publisher', 50)->nullable();
             $table->boolean('is_aktif')->default(true);
+            $table->string('tampil_jawaban', 20)->default('setelah_submit');
             $table->timestamp('created_at')->nullable()->useCurrent();
             $table->foreign('id_user')->references('id_user')->on('user')->restrictOnDelete();
             $table->foreign('id_publisher')->references('id_user')->on('user')->nullOnDelete();
@@ -408,6 +413,38 @@ class AdminPanelTest extends TestCase
         $this->assertDatabaseHas('mapel', ['id_mapel' => 'MP001', 'kode_mapel' => 'TIK', 'nama_mapel' => 'TIK Diperbarui', 'is_aktif' => 0]);
         $this->assertDatabaseCount('mapel_kelas', 2);
         $this->assertDatabaseCount('kuis', 2);
+    }
+
+    public function test_admin_can_toggle_mapel_status_from_index_action_and_redirects(): void
+    {
+        $mapel = Mapel::find('MP001');
+        $this->assertTrue($mapel->is_aktif);
+
+        $this->actingAs($this->admin)
+            ->patch(route('admin.mapel.update', 'MP001'), ['is_aktif' => 0])
+            ->assertRedirect(route('admin.mapel.index'))
+            ->assertSessionHas('success');
+
+        $mapel->refresh();
+        $this->assertFalse($mapel->is_aktif);
+        $this->assertSame('TIK', $mapel->kode_mapel);
+        $this->assertSame('Teknologi Informasi', $mapel->nama_mapel);
+
+        $response = $this->actingAs($this->admin)->get(route('admin.mapel.index'));
+        $response->assertOk();
+        $response->assertSee('Aktifkan');
+
+        $this->actingAs($this->admin)
+            ->patch(route('admin.mapel.update', 'MP001'))
+            ->assertRedirect(route('admin.mapel.index'))
+            ->assertSessionHas('success');
+
+        $mapel->refresh();
+        $this->assertTrue($mapel->is_aktif);
+
+        $response = $this->actingAs($this->admin)->get(route('admin.mapel.index'));
+        $response->assertOk();
+        $response->assertSee('Nonaktifkan');
     }
 
     public function test_mapel_update_rejects_another_normalized_code(): void
@@ -682,14 +719,14 @@ class AdminPanelTest extends TestCase
         $this->assertDatabaseHas('materi', ['id_materi' => 'M001', 'id_user' => 'U002']);
 
         $this->post(route('logout'))->assertRedirect(route('login'));
-        $this->from(route('login'))->post(route('login.process'), ['email' => strtolower($id).'@example.test', 'password' => 'secret123'])
-            ->assertRedirect(route('login'))->assertSessionHasErrors('email');
+        $this->from(route('login'))->post(route('login.process'), ['nomor_induk' => '000'.substr($id, 1), 'password' => 'secret123'])
+            ->assertRedirect(route('login'))->assertSessionHasErrors(['nomor_induk', 'email']);
         $this->assertGuest();
         $this->actingAs($this->admin)->patch(route('admin.'.$resource.'.aktifkan', $id))
             ->assertRedirect(route('admin.'.$resource.'.index'));
         $this->assertDatabaseHas('user', ['id_user' => $id, 'status' => 'aktif']);
         $this->post(route('logout'));
-        $this->post(route('login.process'), ['email' => strtolower($id).'@example.test', 'password' => 'secret123'])
+        $this->post(route('login.process'), ['nomor_induk' => '000'.substr($id, 1), 'password' => 'secret123'])
             ->assertRedirect(route($landing))->assertSessionHasNoErrors();
         $this->assertAuthenticatedAs(User::findOrFail($id));
         $this->assertSame($before, (array) DB::table('mengerjakan')->where('id_mengerjakan', $scoreId)->first());
@@ -698,7 +735,7 @@ class AdminPanelTest extends TestCase
     #[DataProvider('accountResources')]
     public function test_an_already_authenticated_session_is_denied_after_account_becomes_inactive(string $resource, string $id, string $landing): void
     {
-        $this->post(route('login.process'), ['email' => strtolower($id).'@example.test', 'password' => 'secret123'])
+        $this->post(route('login.process'), ['nomor_induk' => '000'.substr($id, 1), 'password' => 'secret123'])
             ->assertRedirect(route($landing));
         $this->assertAuthenticatedAs(User::findOrFail($id));
         $guardName = $this->app['auth']->guard()->getName();
@@ -1041,9 +1078,48 @@ class AdminPanelTest extends TestCase
             'id_user' => 'U002',
             'id_kelas' => 'KLS001',
             'id_mapel' => 'MP001',
-        ])->assertSessionHasErrors('id_user');
+        ])->assertSessionHasErrors('id_mapel');
 
         $this->assertDatabaseCount('pengajaran', 1);
+    }
+
+    public function test_tiga_pasangan_dibuat_dan_duplikat_dilewati(): void
+    {
+        // KLS001 dan KLS002 sudah ada di seedScenario dengan MP001 terdaftar di mapel_kelas
+        Mapel::create(['id_mapel' => 'MP002', 'kode_mapel' => 'IPA', 'nama_mapel' => 'Sains']);
+
+        // Daftarkan MP002 ke KLS001 dan KLS002 sehingga ada 4 kombinasi di kurikulum:
+        // (KLS001, MP001), (KLS001, MP002), (KLS002, MP001), (KLS002, MP002)
+        DB::table('mapel_kelas')->insert([
+            ['id_mapel' => 'MP002', 'id_kelas' => 'KLS001'],
+            ['id_mapel' => 'MP002', 'id_kelas' => 'KLS002'],
+        ]);
+
+        // Pasangan 1 sudah ada sebelumnya (duplikat): (U002, KLS001, MP001)
+        Pengajaran::create(['id_user' => 'U002', 'id_kelas' => 'KLS001', 'id_mapel' => 'MP001']);
+
+        // Kirim 2 kelas dan 2 mapel (total kombinasi perkalian = 2 x 2 = 4 pasangan)
+        $response = $this->actingAs($this->admin)->post(route('admin.pengajaran.store'), [
+            'id_user' => 'U002',
+            'id_kelas' => ['KLS001', 'KLS002'],
+            'id_mapel' => ['MP001', 'MP002'],
+        ]);
+
+        $response->assertRedirect(route('admin.pengajaran.index'));
+        $response->assertSessionHas('success');
+
+        // Verifikasi flash message memuat info 3 dibuat dan 1 dilewati
+        $successMsg = session('success');
+        $this->assertStringContainsString('3 dibuat', $successMsg);
+        $this->assertStringContainsString('1 dilewati', $successMsg);
+
+        // Verifikasi di database: awalnya 1, tambah 3 baru = total 4 penugasan
+        $this->assertDatabaseCount('pengajaran', 4);
+
+        // 3 pasangan baru harus ada di database
+        $this->assertDatabaseHas('pengajaran', ['id_user' => 'U002', 'id_kelas' => 'KLS001', 'id_mapel' => 'MP002']);
+        $this->assertDatabaseHas('pengajaran', ['id_user' => 'U002', 'id_kelas' => 'KLS002', 'id_mapel' => 'MP001']);
+        $this->assertDatabaseHas('pengajaran', ['id_user' => 'U002', 'id_kelas' => 'KLS002', 'id_mapel' => 'MP002']);
     }
 
     public function test_admin_can_destroy_pengajaran_without_deleting_user_class_or_mapel(): void
@@ -1108,5 +1184,60 @@ class AdminPanelTest extends TestCase
         // Materi inside pengajaran is accessible
         $this->actingAs($this->guru)->get(route('materi.show', 'M001'))->assertOk();
         $this->actingAs($this->guru)->get(route('materi.edit', 'M001'))->assertOk();
+    }
+
+    public function test_salin_tahun_ajaran_menyalin_kelas_dan_mapel_tanpa_pengajaran_atau_anggota(): void
+    {
+        // Beri pengajaran ke KLS001
+        Pengajaran::create(['id_user' => 'U002', 'id_kelas' => 'KLS001', 'id_mapel' => 'MP001']);
+
+        $response = $this->actingAs($this->admin)
+            ->post(route('admin.tahun-ajaran.salin', 'TA001'));
+
+        $response->assertRedirect(route('admin.tahun-ajaran.index'));
+        $response->assertSessionHas('success');
+
+        // Tahun baru tercipta dengan is_aktif = 0
+        $tahunBaru = TahunAjaran::where('id_tahun_ajaran', '!=', 'TA001')->first();
+        $this->assertNotNull($tahunBaru);
+        $this->assertSame(0, (int) $tahunBaru->is_aktif);
+        $this->assertStringContainsString('2026/2027', $tahunBaru->nama);
+
+        // Kelas disalin ke tahun baru
+        $kelasBaru = Kelas::where('id_tahun_ajaran', $tahunBaru->id_tahun_ajaran)->get();
+        $this->assertCount(2, $kelasBaru);
+        $this->assertEqualsCanonicalizing(['X TKJ 1', 'X TKJ 2'], $kelasBaru->pluck('nama_kelas')->all());
+
+        // Mapel kelas ikut disalin
+        foreach ($kelasBaru as $kb) {
+            $this->assertDatabaseHas('mapel_kelas', [
+                'id_kelas' => $kb->id_kelas,
+                'id_mapel' => 'MP001',
+            ]);
+            // Anggota kelas tidak disalin
+            $this->assertDatabaseMissing('anggota_kelas', [
+                'id_kelas' => $kb->id_kelas,
+            ]);
+            // Pengajaran tidak disalin
+            $this->assertDatabaseMissing('pengajaran', [
+                'id_kelas' => $kb->id_kelas,
+            ]);
+        }
+    }
+
+    public function test_dua_tahun_tidak_bisa_aktif_bersamaan_di_database(): void
+    {
+        // TA001 saat ini aktif (is_aktif = 1)
+        $this->assertSame(1, (int) TahunAjaran::where('is_aktif', 1)->count());
+
+        // Mencoba update row kedua menjadi is_aktif = 1 tanpa menonaktifkan yang pertama harus gagal karena constraint
+        TahunAjaran::create([
+            'id_tahun_ajaran' => 'TA002',
+            'nama' => '2027/2028',
+            'is_aktif' => 0,
+        ]);
+
+        $this->expectException(QueryException::class);
+        DB::table('tahun_ajaran')->where('id_tahun_ajaran', 'TA002')->update(['is_aktif' => 1]);
     }
 }

@@ -1,72 +1,182 @@
 @extends('layouts.guru')
 @section('title', 'Dashboard Guru')
+@push('styles')
+    <link rel="stylesheet" href="{{ asset('css/guru/dashboard.css') }}">
+    <link rel="stylesheet" href="{{ asset('css/animasi.css') }}">
+@endpush
 @section('content')
 
-<div class="page-heading">
-    <div>
+<div class="page-heading dashboard-heading">
+    <div class="dashboard-heading__title">
         <h1>Dashboard</h1>
-        <p>Ringkasan aktivitas pembelajaran TIK.</p>
+        <p>Ringkasan kelas</p>
     </div>
-    <a class="btn btn-secondary" href="{{ route('kuis.index') }}">Lihat semua kuis</a>
+    @if($kelasDipilih)
+        <form class="dashboard-heading__filters" method="GET" action="{{ route('dashboard') }}">
+            <div class="field">
+                <label for="kelas">Kelas</label>
+                <select id="kelas" name="kelas">
+                    @foreach($kelasUntukGuru->unique('id_kelas') as $kelas)
+                        <option value="{{ $kelas->id_kelas }}" @selected($kelasDipilih->id_kelas === $kelas->id_kelas)>
+                            {{ $kelas->nama_kelas }}
+                        </option>
+                    @endforeach
+                </select>
+            </div>
+            <div class="field">
+                <label for="mapel">Mata pelajaran</label>
+                <select id="mapel" name="mapel">
+                    @foreach($mapelUntukKelas as $mapel)
+                        <option value="{{ $mapel->id_mapel }}" @selected($kelasDipilih->id_mapel === $mapel->id_mapel)>
+                            {{ $mapel->nama_mapel }}
+                        </option>
+                    @endforeach
+                </select>
+            </div>
+            <button type="submit" class="btn">Tampilkan</button>
+        </form>
+    @endif
 </div>
 
-<div class="stats">
-    <div class="stat">
-        <span class="label">Siswa</span>
-        <span class="value">{{ $jumlahSiswa }}</span>
-        <small>Terdaftar di sistem</small>
+@if(!$kelasDipilih)
+    <section class="card">
+        <div class="empty">
+            <p>Belum ada kelas dan mapel yang diajarkan. Hubungi admin.</p>
+        </div>
+    </section>
+@else
+    <div class="stats dashboard-kelas-stats">
+        <div class="stat" data-reveal>
+            <span class="label">Siswa aktif</span>
+            <span class="value" data-count-up="{{ $ringkasan['jumlah_siswa'] }}">{{ $ringkasan['jumlah_siswa'] }}</span>
+        </div>
+        <div class="stat" data-reveal>
+            <span class="label">Rata-rata kelas</span>
+            <span class="value" @if($ringkasan['rata_rata_nilai'] !== null) data-count-up="{{ number_format($ringkasan['rata_rata_nilai'], 1, '.', '') }}" data-decimals="1" @endif>{{ $ringkasan['rata_rata_nilai'] === null ? '—' : number_format($ringkasan['rata_rata_nilai'], 1) }}</span>
+        </div>
+        <div class="stat" data-reveal>
+            <span class="label">Perlu dibantu</span>
+            <span class="value" data-count-up="{{ $ringkasan['jumlah_perlu_dibantu'] }}">{{ $ringkasan['jumlah_perlu_dibantu'] }}</span>
+        </div>
     </div>
-    <div class="stat">
-        <span class="label">Materi</span>
-        <span class="value">{{ $jumlahMateri }}</span>
-        <small><a href="{{ route('materi.index') }}">Kelola materi</a></small>
-    </div>
-    <div class="stat">
-        <span class="label">Kuis Aktif</span>
-        <span class="value">{{ $jumlahKuis }}</span>
-        <small><a href="{{ route('kuis.index') }}">Kelola kuis</a></small>
-    </div>
-    <div class="stat">
-        <span class="label">Rata-rata Nilai</span>
-        <span class="value">{{ $rataNilai ? number_format($rataNilai, 0) : '—' }}</span>
-        <small>Dari seluruh pengerjaan</small>
-    </div>
-</div>
 
-<div class="grid grid-2">
+    <section class="card dashboard-progres-card" data-reveal>
+        <div class="dashboard-progres-card__body">
+            <div class="dashboard-progres-card__circle">
+                <svg class="dashboard-progres-ring" viewBox="0 0 120 120" role="img" aria-labelledby="progres-materi-title">
+                    <title id="progres-materi-title">Materi dibaca {{ number_format($progresKelas['persentase_materi'], 0) }} persen</title>
+                    <circle cx="60" cy="60" r="42" fill="none" class="dashboard-progres-ring__bg" stroke-width="11" />
+                    <circle
+                        cx="60"
+                        cy="60"
+                        r="42"
+                        fill="none"
+                        class="dashboard-progres-ring__val"
+                        stroke-width="11"
+                        stroke-linecap="round"
+                        stroke-dasharray="{{ $progresKelas['keliling_cincin'] }}"
+                        stroke-dashoffset="{{ $progresKelas['offset_cincin'] }}"
+                        data-ring-target="{{ $progresKelas['offset_cincin'] }}"
+                        transform="rotate(-90 60 60)"
+                    />
+                    <text x="60" y="66" text-anchor="middle" class="dashboard-progres-ring__text" data-count-up="{{ number_format($progresKelas['persentase_materi'], 0, '.', '') }}" data-suffix="%">
+                        {{ number_format($progresKelas['persentase_materi'], 0) }}%
+                    </text>
+                </svg>
+                <span class="dashboard-progres-ring__caption">Materi dibaca</span>
+            </div>
+
+            <div class="dashboard-progres-card__content">
+                <h2 class="dashboard-progres-card__title">Progres kuis</h2>
+                <div class="dashboard-progres-card__list">
+                    @foreach($kategoriKelulusan as $kategori)
+                        <div class="dashboard-progres-row">
+                            <div class="dashboard-progres-row__meta">
+                                <strong class="dashboard-progres-row__name">{{ ucfirst($kategori->kategori) }}</strong>
+                                <span class="dashboard-progres-row__numbers">
+                                    {{ $kategori->jumlah_dikerjakan }} dari {{ $kategori->jumlah_peluang }}
+                                    @if($kategori->jumlah_lulus > 0)
+                                        · <span class="text-lulus">{{ $kategori->jumlah_lulus }} lulus</span>
+                                    @endif
+                                    @if($kategori->jumlah_menunggu > 0)
+                                        · <span class="text-menunggu">{{ $kategori->jumlah_menunggu }} menunggu penilaian</span>
+                                    @endif
+                                    @if($kategori->jumlah_belum > 0)
+                                        · <span class="text-belum">{{ $kategori->jumlah_belum }} belum</span>
+                                    @endif
+                                </span>
+                            </div>
+                            <div class="dashboard-progres-track">
+                                <progress
+                                    max="{{ max(1, $kategori->jumlah_peluang) }}"
+                                    value="{{ $kategori->jumlah_dikerjakan }}"
+                                    data-progress-target="{{ $kategori->jumlah_dikerjakan }}"
+                                    aria-label="Progres pengerjaan {{ $kategori->kategori }}"
+                                >
+                                    {{ $kategori->jumlah_dikerjakan }} dari {{ $kategori->jumlah_peluang }}
+                                </progress>
+                            </div>
+                        </div>
+                    @endforeach
+                </div>
+            </div>
+        </div>
+    </section>
+
+    <section class="card dashboard-search">
+        <form class="filter-form" method="GET" action="{{ route('dashboard') }}">
+            <input type="hidden" name="kelas" value="{{ $kelasDipilih->id_kelas }}">
+            <input type="hidden" name="mapel" value="{{ $kelasDipilih->id_mapel }}">
+            <div class="field field-search">
+                <label for="cari">Cari nama atau NISN</label>
+                <input id="cari" name="cari" type="search" value="{{ $cari }}" maxlength="100" placeholder="Masukkan nama atau NISN siswa">
+            </div>
+            <button type="submit" class="btn">Cari</button>
+        </form>
+    </section>
 
     <section class="card">
         <div class="card-header">
             <div>
-                <h2>Kuis Terbaru</h2>
-                <p class="muted">5 kuis yang terakhir dibuat</p>
+                <h2>Daftar siswa</h2>
+                <p class="muted">{{ $kelasDipilih->nama_kelas }} · {{ $kelasDipilih->nama_mapel }}</p>
             </div>
-            <a href="{{ route('kuis.index') }}" class="btn btn-secondary btn-small">Lihat semua</a>
         </div>
-        @if($kuisTerbaru->isNotEmpty())
+        @if($daftarSiswa->isNotEmpty())
             <div class="table-wrap">
-                <table>
+                <table class="dashboard-table">
                     <thead>
                         <tr>
-                            <th>Judul</th>
-                            <th>Kategori</th>
+                            <th>Siswa</th>
+                            <th>Materi dibaca</th>
+                            <th>Kuis dikerjakan</th>
+                            <th>Rata-rata</th>
                             <th>Status</th>
                         </tr>
                     </thead>
                     <tbody>
-                        @foreach($kuisTerbaru as $kuis)
-                            <tr>
+                        @foreach($daftarSiswa as $siswa)
+                            <tr data-reveal>
                                 <td>
-                                    <strong><a href="{{ route('kuis.show', $kuis->id_kuis) }}">{{ $kuis->judul }}</a></strong>
-                                    <span class="muted small">{{ $kuis->alokasi_waktu ? $kuis->alokasi_waktu.' menit' : 'Waktu bebas' }}</span>
+                                    <strong>
+                                        <a href="{{ route('guru.siswa.progres', ['kelas' => $kelasDipilih->id_kelas, 'mapel' => $kelasDipilih->id_mapel, 'siswa' => $siswa->id_user]) }}">
+                                            {{ $siswa->nama_lengkap }}
+                                        </a>
+                                    </strong>
+                                    <span class="muted small">{{ $siswa->nomor_induk ?? 'NISN belum tersedia' }}</span>
                                 </td>
-                                <td>{{ ucfirst($kuis->kategori) }}</td>
+                                <td>{{ number_format($siswa->persentase_materi_dibaca, 0) }}%</td>
+                                <td>{{ $siswa->jumlah_kuis_dikerjakan }} dari {{ $siswa->jumlah_kuis_total }}</td>
+                                <td>{{ $siswa->rata_rata_nilai === null ? '—' : number_format($siswa->rata_rata_nilai, 1) }}</td>
                                 <td>
-                                    @if($kuis->status_publikasi === 'terbit')
-                                        <span class="badge badge-success">Terbit</span>
-                                    @else
-                                        <span class="badge badge-muted">Draft</span>
-                                    @endif
+                                    @php
+                                        $statusClass = match ($siswa->status) {
+                                            'Perlu dibantu' => 'dashboard-status--perlu-dibantu',
+                                            'Belum mulai' => 'dashboard-status--belum-mulai',
+                                            default => 'dashboard-status--lancar',
+                                        };
+                                    @endphp
+                                    <span class="dashboard-status {{ $statusClass }}">{{ $siswa->status }}</span>
                                 </td>
                             </tr>
                         @endforeach
@@ -75,49 +185,28 @@
             </div>
         @else
             <div class="empty">
-                <p>Belum ada kuis yang dibuat.</p>
-                <a href="{{ route('kuis.create') }}" class="btn">Buat kuis pertama</a>
+                <p>Tidak ada siswa yang cocok dengan pencarian di kelas ini.</p>
             </div>
         @endif
+        @include('admin.partials.pagination', ['paginator' => $daftarSiswa])
     </section>
 
-    <section class="card">
+    <section class="card dashboard-remedial" data-reveal>
         <div class="card-header">
             <div>
-                <h2>Materi Terbaru</h2>
-                <p class="muted">5 materi yang terakhir ditambahkan</p>
+                <h2>Remedial</h2>
+                <p class="muted">
+                    {{ $remedial['ditugaskan'] }} siswa ditugaskan
+                    · {{ $remedial['selesai'] }} selesai
+                    · {{ $remedial['belum'] }} belum
+                </p>
             </div>
-            <a href="{{ route('materi.index') }}" class="btn btn-secondary btn-small">Lihat semua</a>
         </div>
-        @if($materiTerbaru->isNotEmpty())
-            <div class="table-wrap">
-                <table>
-                    <thead>
-                        <tr>
-                            <th>Judul</th>
-                            <th>Bab</th>
-                        </tr>
-                    </thead>
-                    <tbody>
-                        @foreach($materiTerbaru as $materi)
-                            <tr>
-                                <td>
-                                    <strong>{{ $materi->judul }}</strong>
-                                </td>
-                                <td class="muted">{{ $materi->bab ?? '—' }}</td>
-                            </tr>
-                        @endforeach
-                    </tbody>
-                </table>
-            </div>
-        @else
-            <div class="empty">
-                <p>Belum ada materi yang ditambahkan.</p>
-                <a href="{{ route('materi.index') }}" class="btn">Tambah materi</a>
-            </div>
-        @endif
     </section>
-
-</div>
+@endif
 
 @endsection
+
+@push('scripts')
+    <script src="{{ asset('js/animasi.js') }}" defer></script>
+@endpush

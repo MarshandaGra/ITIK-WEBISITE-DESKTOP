@@ -107,7 +107,7 @@
                     <div class="bab-header">
                         <div>
                             <h2 class="u-font-size-17px u-margin-bottom-2px">
-                                {{ $materiItem->bab ? $materiItem->bab . ' - ' : '' }}{{ $materiItem->judul }}
+                                {{ $materiItem->bab ? $materiItem->bab . ' - ' : '' }}{{ str_replace('_', ' ', $materiItem->judul) }}
                             </h2>
                             <span class="muted small">{{ count($listKuisBab) }} kuis terdaftar</span>
                         </div>

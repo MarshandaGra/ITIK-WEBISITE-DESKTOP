@@ -66,8 +66,8 @@
         <span>@include('partials.icon', ['name' => 'chevron-right'])</span>
         @if ($materiTerpilih)
             <a href="{{ url('/siswa/kuis?mapel=' . $mapelTerpilih->id_mapel) }}">{{ $mapelTerpilih->nama_mapel }}</a>
-            <span>@include('partials.icon', ['name' => 'chevron-right'])</span>
-            <strong>{{ $materiTerpilih->bab ? $materiTerpilih->bab . ' - ' : '' }}{{ $materiTerpilih->judul }}</strong>
+            <span>›</span>
+            <strong>{{ $materiTerpilih->bab ? $materiTerpilih->bab . ' - ' : '' }}{{ str_replace('_', ' ', $materiTerpilih->judul) }}</strong>
         @else
             <strong>{{ $mapelTerpilih->nama_mapel }}</strong>
         @endif
@@ -81,7 +81,7 @@
                 <h3>{{ $mapelTerpilih->nama_mapel }}</h3>
                 <p>
                     @if ($materiTerpilih)
-                        Bab: {{ $materiTerpilih->bab ? $materiTerpilih->bab . ' - ' : '' }}{{ $materiTerpilih->judul }}
+                        Bab: {{ $materiTerpilih->bab ? $materiTerpilih->bab . ' - ' : '' }}{{ str_replace('_', ' ', $materiTerpilih->judul) }}
                     @else
                         {{ $daftarMateri->count() }} Bab Materi &bull; {{ $kuis->count() }} Kuis tersedia
                     @endif
@@ -127,7 +127,7 @@
                                     <div class="bab-card-icon">@include('partials.icon', ['name' => 'book-open'])</div>
                                     <div>
                                         <span class="bab-card-tag">{{ $materiItem->bab ?? 'Materi' }}</span>
-                                        <div class="bab-card-title">{{ $materiItem->judul }}</div>
+                                        <div class="bab-card-title">{{ str_replace('_', ' ', $materiItem->judul) }}</div>
                                     </div>
                                 </div>
 

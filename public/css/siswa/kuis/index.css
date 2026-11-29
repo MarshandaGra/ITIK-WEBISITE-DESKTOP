@@ -132,6 +132,8 @@
     text-decoration: none;
     color: inherit;
     transition: all .2s ease;
+    min-width: 0;
+    overflow: hidden;
 }
 .bab-card-siswa:hover {
     border-color: var(--purple);
@@ -143,6 +145,11 @@
     gap: 14px;
     align-items: flex-start;
     margin-bottom: 12px;
+    min-width: 0;
+}
+.bab-card-header > div:last-child {
+    min-width: 0;
+    overflow: hidden;
 }
 .bab-card-icon {
     width: 44px;
@@ -168,6 +175,7 @@
     font-size: 16px;
     font-weight: 700;
     color: var(--ink);
+    overflow-wrap: anywhere;
 }
 .bab-card-desc {
     font-size: 13px;

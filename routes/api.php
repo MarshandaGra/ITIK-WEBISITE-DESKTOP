@@ -1,6 +1,7 @@
 <?php
 
 use App\Http\Controllers\Api\AuthController;
+use App\Http\Controllers\Api\GuruKelasController;
 use App\Http\Controllers\Api\GuruKuisController;
 use App\Http\Controllers\Api\GuruMateriController;
 use App\Http\Controllers\Api\GuruNilaiController;
@@ -23,10 +24,12 @@ Route::middleware('auth:sanctum')->group(function (): void {
     Route::middleware('role:siswa')->prefix('siswa')->group(function (): void {
         Route::get('/materi', [SiswaController::class, 'materi']);
         Route::get('/materi/{materi}', [SiswaController::class, 'showMateri']);
+        Route::get('/materi/{materi}/pdf', [SiswaController::class, 'pdf']);
         Route::post('/materi/{materi}/selesai', [SiswaController::class, 'selesaikanMateri']);
 
         Route::get('/kuis', [SiswaController::class, 'kuis']);
         Route::get('/nilai', [SiswaController::class, 'nilai']);
+        Route::get('/nilai/{mengerjakan}/evaluasi', [SiswaController::class, 'evaluasi']);
         Route::get('/remedial', [SiswaController::class, 'remedial']);
         Route::get('/kuis/{kuis}', [SiswaController::class, 'detailKuis']);
         Route::post('/kuis/{kuis}/mulai', [SiswaController::class, 'mulaiKuis']);
@@ -37,6 +40,9 @@ Route::middleware('auth:sanctum')->group(function (): void {
     Route::middleware('role:guru,operator')->prefix('guru')->group(function (): void {
         Route::get('/mapel', [GuruMateriController::class, 'mapel'])
             ->name('guru.mapel.index');
+        Route::get('/materi/{materi}/pdf', [GuruMateriController::class, 'pdf'])
+            ->middleware('role:guru')
+            ->name('guru.materi.pdf');
         Route::apiResource('materi', GuruMateriController::class)
             ->names('guru.materi');
         Route::apiResource('kuis', GuruKuisController::class)
@@ -52,6 +58,11 @@ Route::middleware('auth:sanctum')->group(function (): void {
     });
 
     Route::middleware('role:guru')->prefix('guru')->group(function (): void {
+        Route::get('/kelas', [GuruKelasController::class, 'index'])
+            ->name('guru.kelas.index');
+        Route::get('/tahun-ajaran/aktif', [GuruKelasController::class, 'tahunAjaranAktif'])
+            ->name('guru.tahun-ajaran.aktif');
+
         Route::post('/kuis/{kuis}/publish', [GuruKuisController::class, 'publish'])
             ->name('guru.kuis.publish');
 

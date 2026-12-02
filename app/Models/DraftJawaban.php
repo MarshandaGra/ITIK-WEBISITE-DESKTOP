@@ -21,6 +21,7 @@ class DraftJawaban extends Model
         'id_user',
         'id_soal',
         'jawaban_dipilih',
+        'jawaban_teks',
         'updated_at',
     ];
 

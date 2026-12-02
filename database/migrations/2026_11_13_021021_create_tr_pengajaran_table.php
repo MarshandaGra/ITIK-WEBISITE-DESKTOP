@@ -21,7 +21,7 @@ return new class extends Migration
             $table->unique(['id_user', 'id_kelas', 'id_mapel'], 'uq_pengajaran');
             $table->index(['id_mapel', 'id_kelas'], 'fk_pengajaran_mapel_kelas');
 
-            $table->foreign(['id_mapel', 'id_kelas'], 'fk_pengajaran_mapel_kelas')
+            $table->foreign(['id_mapel', 'id_kelas'], 'fk_tr_pengajaran_mapel_kelas')
                 ->references(['id_mapel', 'id_kelas'])
                 ->on('tp_mapel_kelas')
                 ->onDelete('restrict')

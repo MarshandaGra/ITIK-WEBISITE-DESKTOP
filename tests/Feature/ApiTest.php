@@ -3,7 +3,9 @@
 namespace Tests\Feature;
 
 use App\Models\DraftJawaban;
+use App\Models\Kelas;
 use App\Models\Kuis;
+use App\Models\Mapel;
 use App\Models\Materi;
 use App\Models\Mengerjakan;
 use App\Models\Progress;
@@ -11,6 +13,7 @@ use App\Models\Remedial;
 use App\Models\RemedialSiswa;
 use App\Models\SesiKuis;
 use App\Models\Soal;
+use App\Models\TahunAjaran;
 use App\Models\User;
 use Illuminate\Database\Schema\Blueprint;
 use Illuminate\Http\UploadedFile;
@@ -136,6 +139,7 @@ class ApiTest extends TestCase
             $table->string('opsi_d', 255)->nullable();
             $table->string('opsi_e', 255)->nullable();
             $table->string('jawaban', 10)->nullable();
+            $table->string('gambar')->nullable();
             $table->integer('bobot')->default(1);
             $table->string('tingkat_kesulitan', 20)->default('mudah');
             $table->timestamps();
@@ -215,6 +219,12 @@ class ApiTest extends TestCase
             $table->string('id_kuis', 50);
             $table->string('id_kelas', 50);
             $table->primary(['id_kuis', 'id_kelas']);
+        });
+
+        Schema::create('tp_materi_kelas', function (Blueprint $table): void {
+            $table->string('id_materi', 50);
+            $table->string('id_kelas', 50);
+            $table->primary(['id_materi', 'id_kelas']);
         });
 
         Schema::create('tr_pengajaran', function (Blueprint $table): void {
@@ -529,6 +539,7 @@ class ApiTest extends TestCase
             'judul' => 'Materi API',
             'id_user' => $this->createUser('guru', 'teacher@example.test')->id_user,
         ]);
+        $this->assignStudentAndMateriToClass($student, $materi);
 
         Progress::create([
             'id_progress' => 'POTHER0001',
@@ -562,6 +573,12 @@ class ApiTest extends TestCase
             'judul' => 'Materi API',
             'id_user' => $this->createUser('guru', 'teacher@example.test')->id_user,
         ]);
+        $this->assignStudentAndMateriToClass($student, $materi);
+        Materi::create([
+            'id_materi' => 'M002',
+            'judul' => 'Materi kelas lain',
+            'id_user' => $this->createUser('guru', 'other-teacher@example.test')->id_user,
+        ]);
 
         Progress::create([
             'id_progress' => 'POTHER0001',
@@ -574,6 +591,7 @@ class ApiTest extends TestCase
         $this->actingAs($student, 'sanctum')
             ->getJson('/api/siswa/materi')
             ->assertOk()
+            ->assertJsonCount(1, 'data')
             ->assertJsonPath('data.0.id_materi', $materi->id_materi)
             ->assertJsonPath('data.0.progress', []);
     }
@@ -740,7 +758,7 @@ class ApiTest extends TestCase
             ->assertJsonCount(1, 'data');
     }
 
-    public function test_student_can_submit_a_quiz_and_persist_the_calculated_score(): void
+    public function test_student_can_submit_a_quiz_and_retain_answers_for_evaluation(): void
     {
         $student = $this->createUser('siswa', 'student@example.test');
         $kuis = Kuis::create([
@@ -791,11 +809,149 @@ class ApiTest extends TestCase
             'id_user' => $student->id_user,
             'percobaan_ke' => 1,
         ]);
+        $this->assertDatabaseHas('draft_jawaban', [
+            'id_kuis' => $kuis->id_kuis,
+            'id_user' => $student->id_user,
+            'id_soal' => 'S001',
+            'jawaban_dipilih' => 'A',
+        ]);
+        $this->assertNotNull($sesi->fresh()->waktu_selesai);
+    }
+
+    public function test_student_essay_answer_is_saved_and_returned_in_their_evaluation(): void
+    {
+        $student = $this->createUser('siswa', 'student@example.test');
+        $kuis = Kuis::create([
+            'id_kuis' => 'K001',
+            'judul' => 'Kuis Essay API',
+            'kategori' => 'kuis harian',
+            'alokasi_waktu' => 30,
+            'kkm' => 70,
+            'id_user' => $this->createUser('guru', 'teacher@example.test')->id_user,
+            'status_publikasi' => 'terbit',
+            'is_aktif' => true,
+        ]);
+        Soal::create([
+            'id_soal' => 'S001',
+            'id_kuis' => $kuis->id_kuis,
+            'pertanyaan' => 'Jelaskan prosesnya.',
+            'tipe' => 'essay',
+            'bobot' => 100,
+        ]);
+        SesiKuis::create([
+            'id_kuis' => $kuis->id_kuis,
+            'id_user' => $student->id_user,
+            'percobaan_ke' => 1,
+            'waktu_mulai' => now(),
+        ]);
+
+        $response = $this->actingAs($student, 'sanctum')
+            ->putJson("/api/siswa/kuis/{$kuis->id_kuis}/jawaban", [
+                'id_soal' => 'S001',
+                'jawaban_teks' => 'Penjelasan siswa',
+            ])
+            ->assertOk()
+            ->assertJsonPath('data.jawaban_teks', 'Penjelasan siswa');
+
+        $this->postJson("/api/siswa/kuis/{$kuis->id_kuis}/submit")
+            ->assertCreated()
+            ->assertJsonPath('data.nilai', null);
+
+        $attemptId = Mengerjakan::query()
+            ->where('id_user', $student->id_user)
+            ->value('id_mengerjakan');
+
+        $this->getJson("/api/siswa/nilai/{$attemptId}/evaluasi")
+            ->assertOk()
+            ->assertJsonPath('data.jawaban_tersedia', true)
+            ->assertJsonPath('data.soal.0.tipe_soal', 'essay')
+            ->assertJsonPath('data.soal.0.jawaban_teks', 'Penjelasan siswa')
+            ->assertJsonPath('data.soal.0.jawaban_benar', null);
+
+        $this->assertDatabaseHas('draft_jawaban', [
+            'id_kuis' => $kuis->id_kuis,
+            'id_user' => $student->id_user,
+            'id_soal' => 'S001',
+            'jawaban_teks' => 'Penjelasan siswa',
+        ]);
+    }
+
+    public function test_student_cannot_read_another_students_quiz_evaluation(): void
+    {
+        $student = $this->createUser('siswa', 'student@example.test');
+        $otherStudent = $this->createUser('siswa', 'other@example.test');
+        $kuis = Kuis::create([
+            'id_kuis' => 'K001',
+            'judul' => 'Kuis API',
+            'kategori' => 'kuis harian',
+            'alokasi_waktu' => 30,
+            'id_user' => $this->createUser('guru', 'teacher@example.test')->id_user,
+            'status_publikasi' => 'terbit',
+            'is_aktif' => true,
+        ]);
+        $attempt = Mengerjakan::create([
+            'id_kuis' => $kuis->id_kuis,
+            'id_user' => $student->id_user,
+            'nilai' => 80,
+            'tanggal' => now()->toDateString(),
+            'percobaan_ke' => 1,
+            'status_pengerjaan' => 'final',
+            'status_validasi' => 'sudah divalidasi',
+        ]);
+
+        $this->actingAs($otherStudent, 'sanctum')
+            ->getJson("/api/siswa/nilai/{$attempt->id_mengerjakan}/evaluasi")
+            ->assertNotFound();
+    }
+
+    public function test_student_starting_a_new_attempt_clears_previous_drafts(): void
+    {
+        $student = $this->createUser('siswa', 'student@example.test');
+        $kuis = Kuis::create([
+            'id_kuis' => 'K001',
+            'judul' => 'Kuis Ulang',
+            'kategori' => 'kuis harian',
+            'alokasi_waktu' => 30,
+            'id_user' => $this->createUser('guru', 'teacher@example.test')->id_user,
+            'status_publikasi' => 'terbit',
+            'is_aktif' => true,
+        ]);
+        Soal::create([
+            'id_soal' => 'S001',
+            'id_kuis' => $kuis->id_kuis,
+            'pertanyaan' => 'Pertanyaan?',
+            'opsi_a' => 'A',
+            'opsi_b' => 'B',
+            'opsi_c' => 'C',
+            'opsi_d' => 'D',
+            'jawaban' => 'A',
+            'bobot' => 100,
+        ]);
+        SesiKuis::create([
+            'id_kuis' => $kuis->id_kuis,
+            'id_user' => $student->id_user,
+            'percobaan_ke' => 1,
+            'waktu_mulai' => now()->subMinutes(31),
+            'waktu_selesai' => now()->subMinute(),
+        ]);
+        DraftJawaban::create([
+            'id_kuis' => $kuis->id_kuis,
+            'id_user' => $student->id_user,
+            'id_soal' => 'S001',
+            'jawaban_dipilih' => 'A',
+            'updated_at' => now(),
+        ]);
+
+        $this->actingAs($student, 'sanctum')
+            ->postJson("/api/siswa/kuis/{$kuis->id_kuis}/mulai")
+            ->assertOk()
+            ->assertJsonPath('data.percobaan_ke', 2);
+
         $this->assertDatabaseMissing('draft_jawaban', [
             'id_kuis' => $kuis->id_kuis,
             'id_user' => $student->id_user,
+            'id_soal' => 'S001',
         ]);
-        $this->assertNotNull($sesi->fresh()->waktu_selesai);
     }
 
     public function test_student_score_below_kkm_still_requires_teacher_validation(): void
@@ -876,12 +1032,21 @@ class ApiTest extends TestCase
             'percobaan_ke' => 1,
             'status_pengerjaan' => 'final',
         ]);
+        $waktuMulai = now()->subMinutes(4);
+        SesiKuis::create([
+            'id_kuis' => $kuis->id_kuis,
+            'id_user' => $student->id_user,
+            'percobaan_ke' => 1,
+            'waktu_mulai' => $waktuMulai,
+            'waktu_selesai' => $waktuMulai->copy()->addSeconds(135),
+        ]);
 
         $this->actingAs($student, 'sanctum')
             ->getJson('/api/siswa/nilai')
             ->assertOk()
             ->assertJsonCount(1, 'data')
             ->assertJsonPath('data.0.nilai', '85.00')
+            ->assertJsonPath('data.0.durasi_detik', 135)
             ->assertJsonPath('data.0.kuis.judul', 'Kuis Riwayat')
             ->assertJsonPath('data.0.status_validasi', 'sudah divalidasi');
     }
@@ -1254,11 +1419,30 @@ class ApiTest extends TestCase
     public function test_teacher_can_create_materi_through_the_api(): void
     {
         $teacher = $this->createUser('guru', 'teacher@example.test');
+        $tahunAjaran = $this->createAcademicYear();
+        $mapel = Mapel::create([
+            'id_mapel' => 'MP001',
+            'nama_mapel' => 'Informatika',
+            'is_aktif' => true,
+        ]);
+        $kelas = Kelas::create([
+            'id_kelas' => 'KLS001',
+            'nama_kelas' => 'X TKJ 1',
+            'tingkat' => 'X',
+            'id_tahun_ajaran' => $tahunAjaran->id_tahun_ajaran,
+            'is_aktif' => true,
+        ]);
+        DB::table('tr_pengajaran')->insert([
+            'id_user' => $teacher->id_user,
+            'id_kelas' => $kelas->id_kelas,
+            'id_mapel' => $mapel->id_mapel,
+        ]);
 
         $this->actingAs($teacher, 'sanctum')
             ->postJson('/api/guru/materi', [
                 'judul' => 'Materi Baru',
-                'kelas' => 'X',
+                'id_mapel' => $mapel->id_mapel,
+                'id_kelas' => [$kelas->id_kelas],
                 'bab' => '1',
             ])
             ->assertCreated()
@@ -1268,6 +1452,132 @@ class ApiTest extends TestCase
             'judul' => 'Materi Baru',
             'id_user' => $teacher->id_user,
         ]);
+    }
+
+    public function test_teacher_class_dashboard_returns_only_assigned_class_summary(): void
+    {
+        $teacher = $this->createUser('guru', 'teacher@example.test');
+        $student = $this->createUser('siswa', 'student@example.test');
+        $tahunAjaran = $this->createAcademicYear();
+        $mapel = Mapel::create([
+            'id_mapel' => 'MP001',
+            'nama_mapel' => 'Informatika',
+            'is_aktif' => true,
+        ]);
+        $kelas = Kelas::create([
+            'id_kelas' => 'KLS001',
+            'nama_kelas' => 'X TKJ 1',
+            'tingkat' => 'X',
+            'id_tahun_ajaran' => $tahunAjaran->id_tahun_ajaran,
+            'is_aktif' => true,
+        ]);
+        DB::table('tr_pengajaran')->insert([
+            'id_user' => $teacher->id_user,
+            'id_kelas' => $kelas->id_kelas,
+            'id_mapel' => $mapel->id_mapel,
+        ]);
+        DB::table('tp_anggota_kelas')->insert([
+            'id_kelas' => $kelas->id_kelas,
+            'id_user' => $student->id_user,
+        ]);
+
+        $materi = Materi::create([
+            'id_materi' => 'M001',
+            'judul' => 'Materi kelas',
+            'id_mapel' => $mapel->id_mapel,
+            'id_user' => $teacher->id_user,
+            'is_aktif' => true,
+        ]);
+        $materi->kelasTerkait()->attach($kelas->id_kelas);
+
+        $kuis = Kuis::create([
+            'id_kuis' => 'K001',
+            'judul' => 'Kuis kelas',
+            'kategori' => 'kuis harian',
+            'alokasi_waktu' => 30,
+            'id_mapel' => $mapel->id_mapel,
+            'id_user' => $teacher->id_user,
+            'status_publikasi' => 'terbit',
+            'is_aktif' => true,
+        ]);
+        DB::table('tp_kuis_kelas')->insert([
+            'id_kuis' => $kuis->id_kuis,
+            'id_kelas' => $kelas->id_kelas,
+        ]);
+        Mengerjakan::create([
+            'id_kuis' => $kuis->id_kuis,
+            'id_user' => $student->id_user,
+            'nilai' => 80,
+            'tanggal' => now()->toDateString(),
+            'percobaan_ke' => 1,
+            'status_pengerjaan' => 'final',
+            'status_validasi' => 'sudah divalidasi',
+        ]);
+
+        $this->actingAs($teacher, 'sanctum')
+            ->getJson('/api/guru/kelas')
+            ->assertOk()
+            ->assertJsonCount(1, 'data')
+            ->assertJsonPath('data.0.id_kelas', 'KLS001')
+            ->assertJsonPath('data.0.total_siswa', 1)
+            ->assertJsonPath('data.0.total_materi', 1)
+            ->assertJsonPath('data.0.kuis_aktif', 1)
+            ->assertJsonPath('data.0.jumlah_nilai', 1)
+            ->assertJsonPath('data.0.rata_nilai', 80);
+    }
+
+    public function test_teacher_can_load_the_active_school_year(): void
+    {
+        $teacher = $this->createUser('guru', 'teacher@example.test');
+        $this->createAcademicYear();
+
+        $this->actingAs($teacher, 'sanctum')
+            ->getJson('/api/guru/tahun-ajaran/aktif')
+            ->assertOk()
+            ->assertJsonPath('data.id_tahun_ajaran', 'TA001')
+            ->assertJsonPath('data.nama', '2026/2027');
+    }
+
+    public function test_student_can_download_pdf_for_material_assigned_to_their_class(): void
+    {
+        Storage::fake('public');
+        $student = $this->createUser('siswa', 'student@example.test');
+        $teacher = $this->createUser('guru', 'teacher@example.test');
+        $pdfPath = 'materi/test.pdf';
+        Storage::disk('public')->put($pdfPath, '%PDF test');
+        $materi = Materi::create([
+            'id_materi' => 'M001',
+            'judul' => 'Materi PDF',
+            'isi_materi' => $pdfPath,
+            'id_user' => $teacher->id_user,
+        ]);
+        $this->assignStudentAndMateriToClass($student, $materi);
+
+        $this->actingAs($student, 'sanctum')
+            ->get("/api/siswa/materi/{$materi->id_materi}/pdf")
+            ->assertOk()
+            ->assertHeader('content-type', 'application/pdf');
+    }
+
+    public function test_student_cannot_open_material_not_assigned_to_their_class(): void
+    {
+        $student = $this->createUser('siswa', 'student@example.test');
+        $teacher = $this->createUser('guru', 'teacher@example.test');
+        $assignedMateri = Materi::create([
+            'id_materi' => 'M001',
+            'judul' => 'Materi kelas sendiri',
+            'id_user' => $teacher->id_user,
+        ]);
+        $this->assignStudentAndMateriToClass($student, $assignedMateri);
+        $otherMateri = Materi::create([
+            'id_materi' => 'M002',
+            'judul' => 'Materi kelas lain',
+            'id_user' => $teacher->id_user,
+        ]);
+
+        $this->actingAs($student, 'sanctum')
+            ->getJson("/api/siswa/materi/{$otherMateri->id_materi}")
+            ->assertNotFound();
     }
 
     public function test_teacher_can_create_a_quiz_as_a_draft(): void
@@ -1385,6 +1695,36 @@ class ApiTest extends TestCase
             'role' => $role,
             'email' => $email,
             'password' => 'password',
+        ]);
+    }
+
+    private function assignStudentAndMateriToClass(User $student, Materi $materi): void
+    {
+        $tahunAjaran = $this->createAcademicYear();
+        $kelas = Kelas::create([
+            'id_kelas' => 'KLS001',
+            'nama_kelas' => 'X TKJ 1',
+            'tingkat' => 'X',
+            'id_tahun_ajaran' => $tahunAjaran->id_tahun_ajaran,
+            'is_aktif' => true,
+        ]);
+
+        DB::table('tp_anggota_kelas')->insert([
+            'id_kelas' => $kelas->id_kelas,
+            'id_user' => $student->id_user,
+        ]);
+        DB::table('tp_materi_kelas')->insert([
+            'id_materi' => $materi->id_materi,
+            'id_kelas' => $kelas->id_kelas,
+        ]);
+    }
+
+    private function createAcademicYear(): TahunAjaran
+    {
+        return TahunAjaran::create([
+            'id_tahun_ajaran' => 'TA001',
+            'nama' => '2026/2027',
+            'is_aktif' => true,
         ]);
     }
 }

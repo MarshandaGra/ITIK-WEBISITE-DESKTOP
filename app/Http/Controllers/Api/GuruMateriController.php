@@ -14,13 +14,36 @@ use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Validation\Rule;
+use Symfony\Component\HttpFoundation\StreamedResponse;
 use Throwable;
 
 class GuruMateriController extends Controller
 {
-    public function index(): JsonResponse
+    public function index(Request $request, MateriKelasService $materiKelasService): JsonResponse
     {
-        $materi = Materi::query()
+        $query = Materi::query();
+        $guru = $request->user();
+
+        if ($guru instanceof User && $guru->role === 'guru') {
+            $mapelIds = $materiKelasService->mapelIdsUntukGuru($guru);
+            $tahunAjaran = \App\Models\TahunAjaran::aktif();
+
+            if ($tahunAjaran === null || $mapelIds->isEmpty()) {
+                $query->whereRaw('1 = 0');
+            } else {
+                $query
+                    ->where('is_aktif', true)
+                    ->whereIn('id_mapel', $mapelIds)
+                    ->whereHas('kelasTerkait', fn (Builder $kelasQuery) => $kelasQuery
+                        ->where('tm_kelas.id_tahun_ajaran', $tahunAjaran->id_tahun_ajaran)
+                        ->where('tm_kelas.is_aktif', true)
+                        ->whereHas('pengajaran', fn (Builder $pengajaranQuery) => $pengajaranQuery
+                            ->where('tr_pengajaran.id_user', $guru->id_user)
+                            ->whereColumn('tr_pengajaran.id_mapel', 'tm_materi.id_mapel')));
+            }
+        }
+
+        $materi = $query
             ->with(['user:id_user,nama_lengkap', 'kelasTerkait:id_kelas,nama_kelas,tingkat'])
             ->orderByDesc('created_at')
             ->orderByDesc('id_materi')
@@ -35,11 +58,25 @@ class GuruMateriController extends Controller
 
     public function mapel(Request $request): JsonResponse
     {
+        $guru = $request->user();
+        $mapelIds = $guru instanceof User && $guru->role === 'guru'
+            ? app(MateriKelasService::class)->mapelIdsUntukGuru($guru)
+            : null;
+
         $mapel = Mapel::query()
             ->where('is_aktif', true)
             ->when(
+                $mapelIds !== null,
+                fn (Builder $query) => $query->whereIn('id_mapel', $mapelIds),
+            )
+            ->when(
                 $request->filled('current_id'),
-                fn (Builder $query) => $query->orWhere('id_mapel', $request->string('current_id')->toString())
+                fn (Builder $query) => $query->orWhere(function (Builder $query) use ($request, $mapelIds): void {
+                    $query->where('id_mapel', $request->string('current_id')->toString());
+                    if ($mapelIds !== null) {
+                        $query->whereIn('id_mapel', $mapelIds);
+                    }
+                })
             )
             ->orderBy('nama_mapel')
             ->get(['id_mapel', 'kode_mapel', 'nama_mapel']);
@@ -108,6 +145,36 @@ class GuruMateriController extends Controller
                 $materi->load(['user:id_user,nama_lengkap', 'kelasTerkait:id_kelas,nama_kelas,tingkat']),
             ),
         ]);
+    }
+
+    public function pdf(
+        Request $request,
+        Materi $materi,
+        MateriKelasService $materiKelasService,
+    ): StreamedResponse {
+        $guru = $request->user();
+        abort_unless($guru instanceof User, 403);
+
+        $mapelIds = $materiKelasService->mapelIdsUntukGuru($guru);
+        $kelasIds = $materiKelasService->kelasUntukGuru($guru, $materi->id_mapel)
+            ->pluck('id_kelas');
+        abort_unless(
+            $mapelIds->contains($materi->id_mapel)
+                && $kelasIds->isNotEmpty()
+                && $materi->kelasTerkait()->whereIn('tm_kelas.id_kelas', $kelasIds)->exists(),
+            404,
+        );
+        abort_unless(
+            $materi->isi_materi && Storage::disk('public')->exists($materi->isi_materi),
+            404,
+            'File PDF tidak ditemukan.',
+        );
+
+        return Storage::disk('public')->download(
+            $materi->isi_materi,
+            basename($materi->isi_materi),
+            ['Content-Type' => 'application/pdf'],
+        );
     }
 
     public function update(

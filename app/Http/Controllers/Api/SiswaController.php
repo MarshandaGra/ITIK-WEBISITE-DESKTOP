@@ -8,11 +8,13 @@ use App\Models\Kelas;
 use App\Models\Kuis;
 use App\Models\Materi;
 use App\Models\Mengerjakan;
+use App\Models\NilaiEssay;
 use App\Models\Progress;
 use App\Models\RemedialSiswa;
 use App\Models\SesiKuis;
 use App\Models\Soal;
 use App\Models\User;
+use App\Services\KuisSubmissionService;
 use App\Services\MateriProgressService;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\JsonResponse;
@@ -20,18 +22,34 @@ use Illuminate\Http\Request;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
+use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
+use Symfony\Component\HttpFoundation\StreamedResponse;
 
 class SiswaController extends Controller
 {
-    public function __construct(private MateriProgressService $materiProgressService) {}
+    public function __construct(
+        private MateriProgressService $materiProgressService,
+        private KuisSubmissionService $kuisSubmissionService,
+    ) {}
 
     public function materi(Request $request): JsonResponse
     {
         $user = $request->user();
+        abort_unless(Schema::hasTable('tp_materi_kelas'), 503, 'Relasi kelas materi belum tersedia.');
+        $idKelas = Kelas::kelasAktifSiswa($user);
 
         $materi = Materi::query()
+            ->where('is_aktif', true)
+            ->when(
+                $idKelas !== null,
+                fn (Builder $query) => $query->whereHas(
+                    'kelasTerkait',
+                    fn (Builder $kelasQuery) => $kelasQuery->where('tm_kelas.id_kelas', $idKelas),
+                ),
+                fn (Builder $query) => $query->whereRaw('1 = 0'),
+            )
             ->with([
                 'progress' => fn ($query) => $query->where('id_user', $user->id_user),
                 'kelasTerkait:id_kelas,nama_kelas,tingkat',
@@ -47,6 +65,8 @@ class SiswaController extends Controller
 
     public function showMateri(Request $request, Materi $materi): JsonResponse
     {
+        $this->ensureMateriAccessible($materi, $request->user());
+
         $progress = Progress::firstOrCreate(
             [
                 'id_materi' => $materi->id_materi,
@@ -67,8 +87,27 @@ class SiswaController extends Controller
         ]);
     }
 
+    public function pdf(Request $request, Materi $materi): StreamedResponse
+    {
+        $this->ensureMateriAccessible($materi, $request->user());
+
+        abort_unless(
+            $materi->isi_materi && Storage::disk('public')->exists($materi->isi_materi),
+            404,
+            'File PDF tidak ditemukan.',
+        );
+
+        return Storage::disk('public')->download(
+            $materi->isi_materi,
+            basename($materi->isi_materi),
+            ['Content-Type' => 'application/pdf'],
+        );
+    }
+
     public function selesaikanMateri(Request $request, Materi $materi): JsonResponse
     {
+        $this->ensureMateriAccessible($materi, $request->user());
+
         if ($this->materiProgressService->hasPostTestBelumDikerjakan($materi, $request->user()->id_user)) {
             throw ValidationException::withMessages([
                 'materi' => ['Selesaikan Post-test terlebih dahulu sebelum menandai materi selesai.'],
@@ -200,6 +239,11 @@ class SiswaController extends Controller
                 ->where('id_user', $user->id_user)
                 ->max('percobaan_ke');
 
+            DraftJawaban::query()
+                ->where('id_kuis', $kuis->id_kuis)
+                ->where('id_user', $user->id_user)
+                ->delete();
+
             return SesiKuis::create([
                 'id_kuis' => $kuis->id_kuis,
                 'id_user' => $user->id_user,
@@ -257,6 +301,8 @@ class SiswaController extends Controller
                 'opsi_c',
                 'opsi_d',
                 'opsi_e',
+                'tipe',
+                'gambar',
             ])
             ->orderBy('id_soal')
             ->get();
@@ -264,8 +310,16 @@ class SiswaController extends Controller
         $draftJawaban = DraftJawaban::query()
             ->where('id_kuis', $kuis->id_kuis)
             ->where('id_user', $user->id_user)
-            ->get(['id_soal', 'jawaban_dipilih'])
+            ->get(['id_soal', 'jawaban_dipilih', 'jawaban_teks'])
             ->keyBy('id_soal');
+        $soal->each(function (Soal $item): void {
+            $item->setAttribute(
+                'gambar_url',
+                $item->gambar && Storage::disk('public')->exists($item->gambar)
+                    ? Storage::disk('public')->url($item->gambar)
+                    : null,
+            );
+        });
 
         return response()->json([
             'data' => [
@@ -285,6 +339,7 @@ class SiswaController extends Controller
         $validated = $request->validate([
             'id_soal' => ['required', 'string'],
             'jawaban' => ['nullable', 'in:A,B,C,D,E'],
+            'jawaban_teks' => ['nullable', 'string', 'max:10000'],
         ]);
         $user = $request->user();
         $this->ensureKuisIsAvailable($kuis, $user);
@@ -319,6 +374,18 @@ class SiswaController extends Controller
             ], 404);
         }
 
+        if ($soal->tipe === 'essay' && $request->filled('jawaban')) {
+            throw ValidationException::withMessages([
+                'jawaban' => ['Soal essay hanya menerima jawaban berupa teks.'],
+            ]);
+        }
+
+        if ($soal->tipe !== 'essay' && $request->filled('jawaban_teks')) {
+            throw ValidationException::withMessages([
+                'jawaban_teks' => ['Jawaban teks hanya dapat dikirim untuk soal essay.'],
+            ]);
+        }
+
         $draft = DraftJawaban::updateOrCreate(
             [
                 'id_kuis' => $kuis->id_kuis,
@@ -326,7 +393,8 @@ class SiswaController extends Controller
                 'id_soal' => $soal->id_soal,
             ],
             [
-                'jawaban_dipilih' => $validated['jawaban'] ?? null,
+                'jawaban_dipilih' => $soal->tipe === 'essay' ? null : ($validated['jawaban'] ?? null),
+                'jawaban_teks' => $soal->tipe === 'essay' ? ($validated['jawaban_teks'] ?? null) : null,
                 'updated_at' => now(),
             ]
         );
@@ -337,6 +405,7 @@ class SiswaController extends Controller
                 'id_draft' => $draft->id_draft,
                 'id_soal' => $draft->id_soal,
                 'jawaban_dipilih' => $draft->jawaban_dipilih,
+                'jawaban_teks' => $draft->jawaban_teks,
             ],
         ]);
     }
@@ -346,81 +415,48 @@ class SiswaController extends Controller
         $user = $request->user();
         $this->ensureKuisIsAvailable($kuis, $user);
 
-        $hasil = DB::transaction(function () use ($kuis, $user): ?Mengerjakan {
-            $sesi = SesiKuis::query()
-                ->where('id_kuis', $kuis->id_kuis)
-                ->where('id_user', $user->id_user)
-                ->whereNull('waktu_selesai')
-                ->latest('id_sesi')
-                ->lockForUpdate()
-                ->first();
+        $sesi = $this->kuisSubmissionService->sesiAktif($kuis->id_kuis, $user->id_user);
+        if (! $sesi) {
+            return response()->json([
+                'message' => 'Pengerjaan kuis ini sudah selesai atau belum dimulai.',
+            ], 409);
+        }
 
-            if (! $sesi) {
-                return null;
-            }
+        $validated = $request->validate([
+            'jawaban_teks' => ['sometimes', 'array'],
+            'jawaban_teks.*' => ['nullable', 'string', 'max:10000'],
+        ]);
+        $jawabanEssay = $validated['jawaban_teks'] ?? [];
 
-            $soal = $kuis->soal()->orderBy('id_soal')->get();
+        if ($jawabanEssay !== []) {
+            $idSoalEssay = $kuis->soal()
+                ->where('tipe', 'essay')
+                ->pluck('id_soal')
+                ->all();
 
-            if ($soal->isEmpty()) {
+            if (array_diff(array_keys($jawabanEssay), $idSoalEssay) !== []) {
                 throw ValidationException::withMessages([
-                    'kuis' => ['Kuis belum memiliki soal.'],
+                    'jawaban_teks' => ['Jawaban teks hanya boleh dikirim untuk soal essay dalam kuis ini.'],
                 ]);
             }
 
-            $draftJawaban = DraftJawaban::query()
-                ->where('id_kuis', $kuis->id_kuis)
-                ->where('id_user', $user->id_user)
-                ->get()
-                ->keyBy('id_soal');
-
-            $totalBobot = $soal->sum(fn (Soal $item): float => (float) $item->bobot);
-            $bobotBenar = 0.0;
-
-            foreach ($soal as $item) {
-                $jawabanSiswa = $draftJawaban->get($item->id_soal)?->jawaban_dipilih;
-
-                if ($jawabanSiswa && strtoupper($jawabanSiswa) === strtoupper($item->jawaban)) {
-                    $bobotBenar += (float) $item->bobot;
-                }
+            foreach ($jawabanEssay as $idSoal => $jawabanTeks) {
+                DB::table('tr_draft_jawaban')->updateOrInsert(
+                    [
+                        'id_kuis' => $kuis->id_kuis,
+                        'id_user' => $user->id_user,
+                        'id_soal' => $idSoal,
+                    ],
+                    [
+                        'jawaban_dipilih' => null,
+                        'jawaban_teks' => $jawabanTeks,
+                        'updated_at' => now(),
+                    ],
+                );
             }
+        }
 
-            $nilai = $totalBobot > 0
-                ? round(($bobotBenar / $totalBobot) * 100, 2)
-                : 0;
-            $lulusOtomatis = $kuis->kkm !== null && $nilai >= (float) $kuis->kkm;
-
-            $hasil = Mengerjakan::create([
-                'id_kuis' => $kuis->id_kuis,
-                'id_user' => $user->id_user,
-                'nilai' => $nilai,
-                'tanggal' => now()->toDateString(),
-                'percobaan_ke' => $sesi->percobaan_ke,
-                'status_pengerjaan' => 'final',
-                'status_validasi' => $lulusOtomatis
-                    ? 'sudah divalidasi'
-                    : 'belum divalidasi',
-                'id_validator' => null,
-            ]);
-
-            $this->materiProgressService->tandaiSelesaiSetelahPostTest($kuis, $user->id_user);
-
-            if ($kuis->kategori === 'remedial') {
-                RemedialSiswa::query()
-                    ->where('id_kuis_remedial', $kuis->id_kuis)
-                    ->whereHas('mengerjakanAsal', fn (Builder $query) => $query->where('id_user', $user->id_user))
-                    ->where('status', 'ditugaskan')
-                    ->update(['status' => 'selesai']);
-            }
-
-            $sesi->update(['waktu_selesai' => now()]);
-
-            DraftJawaban::query()
-                ->where('id_kuis', $kuis->id_kuis)
-                ->where('id_user', $user->id_user)
-                ->delete();
-
-            return $hasil;
-        });
+        $hasil = $this->kuisSubmissionService->submit($sesi);
 
         if (! $hasil) {
             return response()->json([
@@ -428,9 +464,18 @@ class SiswaController extends Controller
             ], 409);
         }
 
+        if ($hasil->nilai !== null) {
+            $hasil->update([
+                'status_validasi' => $kuis->kkm !== null && (float) $hasil->nilai >= (float) $kuis->kkm
+                    ? 'sudah divalidasi'
+                    : 'belum divalidasi',
+                'id_validator' => null,
+            ]);
+        }
+
         return response()->json([
             'message' => 'Kuis berhasil dikumpulkan.',
-            'data' => $hasil,
+            'data' => $hasil->fresh(),
         ], 201);
     }
 
@@ -466,7 +511,154 @@ class SiswaController extends Controller
             ->orderByDesc('id_mengerjakan')
             ->paginate(20);
 
+        $hasilPadaHalaman = $nilai->getCollection();
+        if ($hasilPadaHalaman->isNotEmpty()) {
+            $sesiKuis = SesiKuis::query()
+                ->where('id_user', $request->user()->id_user)
+                ->where(function ($query) use ($hasilPadaHalaman): void {
+                    foreach ($hasilPadaHalaman as $hasil) {
+                        $query->orWhere(function ($query) use ($hasil): void {
+                            $query->where('id_kuis', $hasil->id_kuis)
+                                ->where('percobaan_ke', $hasil->percobaan_ke);
+                        });
+                    }
+                })
+                ->get(['id_kuis', 'percobaan_ke', 'waktu_mulai', 'waktu_selesai'])
+                ->keyBy(fn (SesiKuis $sesi): string => $sesi->id_kuis.'|'.$sesi->percobaan_ke);
+
+            $hasilPadaHalaman->each(function (Mengerjakan $hasil) use ($sesiKuis): void {
+                $sesi = $sesiKuis->get($hasil->id_kuis.'|'.$hasil->percobaan_ke);
+                $durasi = $sesi?->waktu_mulai && $sesi->waktu_selesai
+                    ? max(0, $sesi->waktu_selesai->getTimestamp() - $sesi->waktu_mulai->getTimestamp())
+                    : null;
+
+                $hasil->setAttribute('durasi_detik', $durasi);
+            });
+        }
+
         return response()->json($nilai);
+    }
+
+    public function evaluasi(Request $request, Mengerjakan $mengerjakan): JsonResponse
+    {
+        abort_unless(
+            $mengerjakan->id_user === $request->user()->id_user
+                && $mengerjakan->status_pengerjaan === 'final',
+            404,
+        );
+
+        $kuis = $mengerjakan->kuis;
+        abort_unless($kuis, 404);
+
+        $soal = $kuis->soal()->orderBy('id_soal')->get();
+        $tampilJawaban = $kuis->tampil_jawaban ?? 'setelah_submit';
+        $tampilEvaluasi = match ($tampilJawaban) {
+            'tidak' => false,
+            'setelah_kkm' => $mengerjakan->nilai !== null
+                && $kuis->kkm !== null
+                && (float) $mengerjakan->nilai >= (float) $kuis->kkm,
+            default => true,
+        };
+
+        if (! $tampilEvaluasi) {
+            return response()->json([
+                'data' => [
+                    'tampil_evaluasi' => false,
+                    'jawaban_tersedia' => false,
+                    'soal' => [],
+                ],
+            ]);
+        }
+
+        $percobaanTerakhir = SesiKuis::query()
+            ->where('id_kuis', $kuis->id_kuis)
+            ->where('id_user', $mengerjakan->id_user)
+            ->max('percobaan_ke');
+        $draftJawaban = DraftJawaban::query()
+            ->where('id_kuis', $kuis->id_kuis)
+            ->where('id_user', $mengerjakan->id_user)
+            ->get()
+            ->keyBy('id_soal');
+        $nilaiEssay = NilaiEssay::query()
+            ->where('id_mengerjakan', $mengerjakan->id_mengerjakan)
+            ->get()
+            ->keyBy('id_soal');
+        $jawabanTersedia = (int) $percobaanTerakhir === (int) $mengerjakan->percobaan_ke
+            && ($draftJawaban->isNotEmpty() || $nilaiEssay->isNotEmpty());
+
+        if (! $jawabanTersedia) {
+            return response()->json([
+                'data' => [
+                    'tampil_evaluasi' => true,
+                    'jawaban_tersedia' => false,
+                    'jumlah_soal' => $soal->count(),
+                    'soal' => [],
+                ],
+            ]);
+        }
+
+        $jumlahBenar = 0;
+        $jumlahSalah = 0;
+        $soalEvaluasi = $soal->map(function (Soal $item) use (
+            $draftJawaban,
+            $nilaiEssay,
+            &$jumlahBenar,
+            &$jumlahSalah
+        ): array {
+            $draft = $draftJawaban->get($item->id_soal);
+            $nilaiEssayItem = $nilaiEssay->get($item->id_soal);
+            $jawabanDipilih = $draft?->jawaban_dipilih;
+            $benar = $item->tipe !== 'essay'
+                && $jawabanDipilih !== null
+                && strtoupper($jawabanDipilih) === strtoupper((string) $item->jawaban);
+
+            if ($item->tipe !== 'essay') {
+                $benar ? $jumlahBenar++ : $jumlahSalah++;
+            }
+
+            return [
+                'pertanyaan' => $item->pertanyaan,
+                'tipe_soal' => $item->tipe,
+                'opsi_a' => $item->opsi_a,
+                'opsi_b' => $item->opsi_b,
+                'opsi_c' => $item->opsi_c,
+                'opsi_d' => $item->opsi_d,
+                'opsi_e' => $item->opsi_e,
+                'jawaban_benar' => $item->tipe === 'essay' ? null : $item->jawaban,
+                'jawaban_dipilih' => $jawabanDipilih,
+                'jawaban_teks' => $nilaiEssayItem?->jawaban_teks ?? $draft?->jawaban_teks,
+                'bobot' => $item->bobot,
+                'nilai_essay' => $nilaiEssayItem?->nilai,
+                'catatan_guru' => $nilaiEssayItem?->catatan_guru,
+                'gambar_url' => $item->gambar && Storage::disk('public')->exists($item->gambar)
+                    ? Storage::disk('public')->url($item->gambar)
+                    : null,
+            ];
+        });
+
+        return response()->json([
+            'data' => [
+                'tampil_evaluasi' => true,
+                'jawaban_tersedia' => true,
+                'jumlah_benar' => $jumlahBenar,
+                'jumlah_salah' => $jumlahSalah,
+                'jumlah_soal' => $soal->count(),
+                'soal' => $soalEvaluasi,
+            ],
+        ]);
+    }
+
+    private function ensureMateriAccessible(Materi $materi, User $siswa): void
+    {
+        abort_unless(Schema::hasTable('tp_materi_kelas'), 503, 'Relasi kelas materi belum tersedia.');
+
+        $idKelas = Kelas::kelasAktifSiswa($siswa);
+        abort_unless(
+            $materi->is_aktif
+                && $idKelas !== null
+                && $materi->kelasTerkait()->where('tm_kelas.id_kelas', $idKelas)->exists(),
+            404,
+        );
     }
 
     public function remedial(Request $request): JsonResponse

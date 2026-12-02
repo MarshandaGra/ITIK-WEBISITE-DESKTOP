@@ -8,6 +8,8 @@ use App\Models\Materi;
 use App\Models\Remedial;
 use App\Models\Soal;
 use App\Models\TahunAjaran;
+use App\Models\User;
+use App\Services\MateriKelasService;
 use App\Services\KuisPrePostUnikService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -20,11 +22,29 @@ class GuruKuisController extends Controller
 {
     private const KATEGORI = ['post-test', 'pre-test', 'kuis harian', 'ulangan', 'remedial'];
 
-    public function index(): JsonResponse
+    public function index(Request $request, MateriKelasService $materiKelasService): JsonResponse
     {
+        $query = Kuis::query()->where('is_aktif', true);
+        $guru = $request->user();
+
+        if ($guru instanceof User && $guru->role === 'guru') {
+            $mapelIds = $materiKelasService->mapelIdsUntukGuru($guru);
+            $tahunAjaran = TahunAjaran::aktif();
+
+            $query
+                ->whereIn('id_mapel', $mapelIds)
+                ->when(
+                    $tahunAjaran !== null,
+                    fn ($query) => $query->where(function ($query) use ($tahunAjaran): void {
+                        $query->where('id_tahun_ajaran', $tahunAjaran->id_tahun_ajaran)
+                            ->orWhereNull('id_tahun_ajaran');
+                    }),
+                    fn ($query) => $query->whereRaw('1 = 0'),
+                );
+        }
+
         return response()->json(
-            Kuis::query()
-                ->where('is_aktif', true)
+            $query
                 ->with(['pembuat:id_user,nama_lengkap', 'materi:id_materi,judul', 'remedial'])
                 ->withCount('soal')
                 ->latest('created_at')

@@ -37,6 +37,11 @@ class MateriKelasMigrationTest extends TestCase
             ['id_materi' => 'M004', 'judul' => 'Materi tanpa kelas', 'bab' => 'Bab 4', 'kelas' => null, 'id_mapel' => 'MP001'],
         ]);
 
+        $placeholderMigration = require database_path('migrations/2026_11_15_050100_create_tp_materi_kelas_table.php');
+        $placeholderMigration->up();
+
+        $this->assertFalse(Schema::hasTable('tp_materi_kelas'));
+
         $this->migration()->up();
 
         $actual = DB::table('tp_materi_kelas')
@@ -81,6 +86,27 @@ class MateriKelasMigrationTest extends TestCase
         }
 
         $this->assertFalse(Schema::hasTable('tp_materi_kelas'));
+    }
+
+    public function test_legacy_bab_index_migration_preserves_multiple_materials_in_the_same_chapter(): void
+    {
+        Schema::create('tm_materi', function (Blueprint $table): void {
+            $table->string('id_materi', 50)->primary();
+            $table->string('id_mapel', 50);
+            $table->string('kelas', 50);
+            $table->string('bab', 50);
+            $table->string('judul', 150);
+        });
+        DB::table('tm_materi')->insert([
+            ['id_materi' => 'M006', 'id_mapel' => 'MP001', 'kelas' => 'X TKJ 1', 'bab' => 'Bab 1', 'judul' => 'Materi Presentasi'],
+            ['id_materi' => 'M007', 'id_mapel' => 'MP001', 'kelas' => 'X TKJ 1', 'bab' => 'Bab 1', 'judul' => 'Pengenalan Excel'],
+        ]);
+
+        $migration = require database_path('migrations/2026_11_13_031104_add_unique_bab_index_to_tm_materi_table.php');
+        $migration->up();
+
+        $this->assertDatabaseCount('tm_materi', 2);
+        $this->assertFalse(Schema::hasIndex('tm_materi', 'uq_materi_mapel_kelas_bab'));
     }
 
     private function createLegacySchema(): void

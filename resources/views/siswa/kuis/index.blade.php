@@ -70,6 +70,10 @@
             <span>@include('partials.icon', ['name' => 'chevron-right'])</span>
             <strong>{{ $materiTerpilih->bab ? $materiTerpilih->bab . ' - ' : '' }}{{ $materiTerpilih->judul }}</strong>
 =======
+<<<<<<< HEAD
+            <span>@include('partials.icon', ['name' => 'chevron-right'])</span>
+            <strong>{{ $materiTerpilih->bab ? $materiTerpilih->bab . ' - ' : '' }}{{ $materiTerpilih->judul }}</strong>
+=======
             <span>›</span>
             <strong>{{ $materiTerpilih->bab ? $materiTerpilih->bab . ' - ' : '' }}{{ str_replace('_', ' ', $materiTerpilih->judul) }}</strong>
 >>>>>>> fix/https-kuis

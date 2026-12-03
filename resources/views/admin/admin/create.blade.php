@@ -4,7 +4,7 @@
     <div class="page-heading">
         <div>
             <h1>Tambah admin</h1>
-            <p>Admin baru dapat masuk menggunakan username dan wajib mengganti password awal.</p>
+            <p>Admin baru dapat masuk menggunakan username atau Gmail dan wajib mengganti password awal.</p>
         </div>
         <x-tombol-kembali :fallback="route('admin.admin.index')" :dengan-ikon="false" />
     </div>
@@ -13,11 +13,6 @@
         <div class="card-header"><h2>Informasi akun</h2></div>
         <form action="{{ route('admin.admin.store') }}" method="POST">
             @csrf
-            <div class="field">
-                <label for="nama_lengkap">Nama lengkap</label>
-                <input id="nama_lengkap" name="nama_lengkap" type="text" value="{{ old('nama_lengkap') }}" maxlength="100" required>
-                @error('nama_lengkap')<small class="muted">{{ $message }}</small>@enderror
-            </div>
             <div class="field">
                 <label for="username">Username</label>
                 <input
@@ -35,9 +30,15 @@
                 @error('username')<small class="muted">{{ $message }}</small>@enderror
             </div>
             <div class="field">
-                <label for="email">Email <span class="muted">(opsional)</span></label>
-                <input id="email" name="email" type="email" value="{{ old('email') }}" maxlength="100" autocomplete="email">
+                <label for="email">Gmail</label>
+                <input id="email" name="email" type="email" value="{{ old('email') }}" maxlength="100" autocomplete="email" required>
                 @error('email')<small class="muted">{{ $message }}</small>@enderror
+            </div>
+            <div class="field">
+                <label for="password">Password</label>
+                <input id="password" name="password" type="password" minlength="6" autocomplete="new-password" required>
+                <small class="muted">Minimal 6 karakter. Password harus diganti saat pertama kali masuk.</small>
+                @error('password')<small class="muted">{{ $message }}</small>@enderror
             </div>
             <div class="actions">
                 <button class="btn" type="submit">Simpan admin</button>

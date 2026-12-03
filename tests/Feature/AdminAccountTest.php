@@ -86,12 +86,13 @@ class AdminAccountTest extends TestCase
         }
     }
 
-    public function test_admin_can_create_another_admin_with_hashed_username_and_creator(): void
+    public function test_admin_can_create_another_admin_with_email_and_hashed_password(): void
     {
         $this->actingAs($this->admin)
             ->post(route('admin.admin.store'), [
                 'username' => 'admin_baru',
-                'nama_lengkap' => 'Admin Baru',
+                'email' => 'admin.baru@gmail.com',
+                'password' => 'password-admin',
             ])
             ->assertRedirect(route('admin.admin.index'))
             ->assertSessionHasNoErrors();
@@ -101,11 +102,23 @@ class AdminAccountTest extends TestCase
         $this->assertSame('admin', $createdAdmin->role);
         $this->assertSame('aktif', $createdAdmin->status);
         $this->assertSame('admin_baru', $createdAdmin->nomor_induk);
-        $this->assertNull($createdAdmin->email);
-        $this->assertTrue(Hash::check('admin_baru', $createdAdmin->password));
-        $this->assertNotSame('admin_baru', $createdAdmin->password);
+        $this->assertSame('admin.baru@gmail.com', $createdAdmin->email);
+        $this->assertSame('admin_baru', $createdAdmin->nama_lengkap);
+        $this->assertTrue(Hash::check('password-admin', $createdAdmin->password));
+        $this->assertNotSame('password-admin', $createdAdmin->password);
         $this->assertSame(1, (int) $createdAdmin->wajib_ganti_password);
         $this->assertSame($this->admin->id_user, $createdAdmin->dibuat_oleh);
+    }
+
+    public function test_admin_creation_form_only_requests_username_email_and_password(): void
+    {
+        $this->actingAs($this->admin)
+            ->get(route('admin.admin.create'))
+            ->assertOk()
+            ->assertSeeText('Username')
+            ->assertSeeText('Gmail')
+            ->assertSeeText('Password')
+            ->assertDontSeeText('Nama lengkap');
     }
 
     public static function existingUsernames(): array
@@ -123,19 +136,20 @@ class AdminAccountTest extends TestCase
             ->from(route('admin.admin.create'))
             ->post(route('admin.admin.store'), [
                 'username' => $username,
-                'nama_lengkap' => 'Admin Duplikat',
+                'email' => 'admin.duplikat@gmail.com',
+                'password' => 'password-admin',
             ])
             ->assertRedirect(route('admin.admin.create'))
             ->assertSessionHasErrors('username');
     }
 
-    public function test_optional_email_is_validated_for_format_and_uniqueness(): void
+    public function test_email_is_validated_for_format_and_uniqueness(): void
     {
         $this->actingAs($this->admin)
             ->from(route('admin.admin.create'))
             ->post(route('admin.admin.store'), [
                 'username' => 'admin_baru',
-                'nama_lengkap' => 'Admin Baru',
+                'password' => 'password-admin',
                 'email' => 'bukan-email',
             ])
             ->assertSessionHasErrors('email');
@@ -143,10 +157,38 @@ class AdminAccountTest extends TestCase
         $this->from(route('admin.admin.create'))
             ->post(route('admin.admin.store'), [
                 'username' => 'admin_lain',
-                'nama_lengkap' => 'Admin Lain',
+                'password' => 'password-admin',
                 'email' => 'admin@example.test',
             ])
             ->assertSessionHasErrors('email');
+    }
+
+    public function test_email_and_password_are_required_when_creating_an_admin(): void
+    {
+        $this->actingAs($this->admin)
+            ->from(route('admin.admin.create'))
+            ->post(route('admin.admin.store'), [
+                'username' => 'admin_baru',
+            ])
+            ->assertRedirect(route('admin.admin.create'))
+            ->assertSessionHasErrors(['email', 'password']);
+
+        $this->assertDatabaseMissing('tm_user', ['nomor_induk' => 'admin_baru']);
+    }
+
+    public function test_admin_password_must_be_at_least_six_characters(): void
+    {
+        $this->actingAs($this->admin)
+            ->from(route('admin.admin.create'))
+            ->post(route('admin.admin.store'), [
+                'username' => 'admin_baru',
+                'email' => 'admin.baru@gmail.com',
+                'password' => '12345',
+            ])
+            ->assertRedirect(route('admin.admin.create'))
+            ->assertSessionHasErrors('password');
+
+        $this->assertDatabaseMissing('tm_user', ['nomor_induk' => 'admin_baru']);
     }
 
     public function test_admin_list_shows_system_for_accounts_without_a_creator(): void

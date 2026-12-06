@@ -264,9 +264,81 @@ document.querySelectorAll('input[type="radio"]').forEach(function (radio) {
         });
     }
 
+    const formKuisEl = document.getElementById('formKuis');
+    const formKuisSubmit = document.getElementById('form-kuis');
+    const batasPelanggaran = Math.max(1, Number(formKuisEl?.dataset.batas || 3));
+    let pelanggaranSaatIni = Math.max(0, Number(formKuisEl?.dataset.jumlahPelanggaran || 0));
+    let sedangMengirimPelanggaran = false;
+    let konfirmasiSubmitDiterima = false;
+
+    if (formKuisEl) {
+        formKuisEl.addEventListener('submit', function (e) {
+            e.preventDefault();
+        });
+    }
+
+    function bersihkanPenandaUjian() {
+        try {
+            window.sessionStorage.removeItem('itik-sedang-ujian');
+        } catch (err) {
+            // Abaikan jika sessionStorage tidak tersedia
+        }
+    }
+
+    function selesaikanKarenaPelanggaran(hasilUrl) {
+        sudahSubmit = true;
+        formSubmitted = true;
+        bersihkanPenandaUjian();
+
+        const pesanEl = document.getElementById('pelanggaranPesan');
+        if (pesanEl) {
+            pesanEl.textContent = 'Batas pelanggaran (' + batasPelanggaran + ' kali) tercapai. Kuis dikumpulkan secara otomatis...';
+        }
+        if (btnKembaliLayarPenuh) {
+            btnKembaliLayarPenuh.disabled = true;
+        }
+
+        if (hasilUrl) {
+            window.location.href = hasilUrl;
+        } else {
+            window.location.reload();
+        }
+    }
+
+    function tampilkanPeringatanPelanggaran(jumlah, batas) {
+        const pesanEl = document.getElementById('pelanggaranPesan');
+        if (pesanEl) {
+            if (jumlah >= batas - 1) {
+                pesanEl.textContent = 'PERINGATAN (' + jumlah + '/' + batas + '): Peringatan terakhir! Pelanggaran berikutnya akan langsung mengumpulkan kuis secara otomatis.';
+            } else {
+                pesanEl.textContent = 'PERINGATAN (' + jumlah + '/' + batas + '): Jangan keluar dari layar penuh atau halaman ujian.';
+            }
+        }
+        if (overlayPelanggaran) {
+            overlayPelanggaran.classList.remove('is-cbt-hidden');
+        }
+    }
+
+    function tanganiGagalCatatPelanggaran(hasilUrl) {
+        pelanggaranSaatIni += 1;
+        if (pelanggaranSaatIni >= batasPelanggaran) {
+            if (formKuisSubmit) {
+                konfirmasiSubmitDiterima = true;
+                formSubmitted = true;
+                sudahSubmit = true;
+                bersihkanPenandaUjian();
+                formKuisSubmit.submit();
+                return;
+            }
+            selesaikanKarenaPelanggaran(hasilUrl);
+            return;
+        }
+        tampilkanPeringatanPelanggaran(pelanggaranSaatIni, batasPelanggaran);
+    }
+
     // Catat pelanggaran ke server
     function laporkanPelanggaran() {
-        if (!ujianDimulai || formSubmitted || sudahSubmit) {
+        if (!ujianDimulai || formSubmitted || sudahSubmit || sedangMengirimPelanggaran) {
             return;
         }
 
@@ -276,13 +348,15 @@ document.querySelectorAll('input[type="radio"]').forEach(function (radio) {
         }
         waktuPelanggaranTerakhir = sekarang;
 
-        const formKuisEl = document.getElementById('formKuis');
         const endpoint = formKuisEl?.dataset.pelanggaranUrl;
         const hasilUrl = formKuisEl?.dataset.hasilUrl;
 
         if (!endpoint || !csrfToken) {
+            tanganiGagalCatatPelanggaran(hasilUrl);
             return;
         }
+
+        sedangMengirimPelanggaran = true;
 
         fetch(endpoint, {
             method: 'POST',
@@ -294,50 +368,45 @@ document.querySelectorAll('input[type="radio"]').forEach(function (radio) {
             },
             body: JSON.stringify({})
         })
-        .then(response => response.json())
-        .then(data => {
-            if (data.autoSubmitted) {
-                sudahSubmit = true;
-                formSubmitted = true;
-            try {
-                window.sessionStorage.removeItem('itik-sedang-ujian');
-            } catch (err) {
-                // Abaikan jika sessionStorage tidak tersedia
+        .then(function (response) {
+            if (response.status === 404) {
+                selesaikanKarenaPelanggaran(hasilUrl);
+                return null;
             }
-                if (hasilUrl) {
-                    window.location.href = hasilUrl;
-                } else {
-                    window.location.reload();
-                }
+            if (!response.ok) {
+                throw new Error('HTTP ' + response.status);
+            }
+            return response.json();
+        })
+        .then(function (data) {
+            if (!data) {
                 return;
             }
 
-            const pesanEl = document.getElementById('pelanggaranPesan');
-            if (pesanEl) {
-                if (data.jumlah === 1) {
-                    pesanEl.textContent = 'Peringatan 1 dari 2: jangan keluar dari halaman ujian.';
-                } else if (data.jumlah === 2) {
-                    pesanEl.textContent = 'Peringatan 2 dari 2: pelanggaran berikutnya akan langsung mengumpulkan kuis.';
-                } else {
-                    pesanEl.textContent = 'Peringatan ' + data.jumlah + ' dari ' + (data.batas - 1) + ': jangan keluar dari halaman ujian.';
-                }
+            const batas = Number(data.batas || batasPelanggaran);
+            pelanggaranSaatIni = Number(data.jumlah || (pelanggaranSaatIni + 1));
+
+            if (data.autoSubmitted || pelanggaranSaatIni >= batas) {
+                selesaikanKarenaPelanggaran(hasilUrl);
+                return;
             }
-            if (overlayPelanggaran) {
-                overlayPelanggaran.classList.remove('is-cbt-hidden');
-            }
+
+            tampilkanPeringatanPelanggaran(pelanggaranSaatIni, batas);
         })
-        .catch(err => {
+        .catch(function (err) {
             console.error('Gagal mencatat pelanggaran:', err);
+            tanganiGagalCatatPelanggaran(hasilUrl);
+        })
+        .finally(function () {
+            sedangMengirimPelanggaran = false;
         });
     }
 
     // 1. Tangani submit resmi kuis dengan overlay konfirmasi (tanpa native confirm)
-    const formKuisSubmit = document.getElementById('form-kuis');
     const overlayKonfirmasi = document.getElementById('konfirmasiSubmitOverlay');
     const konfirmasiTerjawab = document.getElementById('konfirmasiTerjawab');
     const btnBatalKumpul = document.getElementById('btnBatalKumpul');
     const btnYaKumpul = document.getElementById('btnYaKumpul');
-    let konfirmasiSubmitDiterima = false;
 
     if (formKuisSubmit) {
         formKuisSubmit.addEventListener('submit', function (e) {
@@ -357,11 +426,7 @@ document.querySelectorAll('input[type="radio"]').forEach(function (radio) {
             }
 
             formSubmitted = true;
-            try {
-                window.sessionStorage.removeItem('itik-sedang-ujian');
-            } catch (err) {
-                // Abaikan jika sessionStorage tidak tersedia
-            }
+            bersihkanPenandaUjian();
         });
     }
 
@@ -379,11 +444,7 @@ document.querySelectorAll('input[type="radio"]').forEach(function (radio) {
             if (overlayKonfirmasi) {
                 overlayKonfirmasi.classList.add('is-cbt-hidden');
             }
-            try {
-                window.sessionStorage.removeItem('itik-sedang-ujian');
-            } catch (err) {
-                // Abaikan jika sessionStorage tidak tersedia
-            }
+            bersihkanPenandaUjian();
             formKuisSubmit.submit();
         });
     }

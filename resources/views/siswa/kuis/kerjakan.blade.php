@@ -41,7 +41,7 @@
     <div class="pelanggaran-card">
         <div class="pelanggaran-icon">@include('partials.icon', ['name' => 'alert-triangle'])</div>
         <h2 class="pelanggaran-text">
-            <span id="pelanggaranPesan">PERINGATAN (0/{{ \App\Http\Controllers\SiswaKuisController::BATAS_PELANGGARAN }}): Anda terdeteksi keluar dari layar penuh atau berpindah jendela. Segera kembali ke mode layar penuh.</span>
+            <span id="pelanggaranPesan">PERINGATAN ({{ $jumlahPelanggaran ?? 0 }}/{{ \App\Http\Controllers\SiswaKuisController::BATAS_PELANGGARAN }}): Anda terdeteksi keluar dari layar penuh atau berpindah jendela. Segera kembali ke mode layar penuh.</span>
         </h2>
         <button type="button" id="btnKembaliLayarPenuh" class="btn-warning-action">
             Kembali ke Layar Penuh
@@ -113,7 +113,8 @@
                     data-jawaban-url="{{ route('siswa.kuis.jawaban', $kuis->id_kuis) }}"
                     data-pelanggaran-url="{{ route('siswa.kuis.pelanggaran', $kuis->id_kuis) }}"
                     data-hasil-url="{{ route('siswa.kuis.hasil', $kuis->id_kuis) }}"
-                    data-batas="{{ \App\Http\Controllers\SiswaKuisController::BATAS_PELANGGARAN }}">
+                    data-batas="{{ \App\Http\Controllers\SiswaKuisController::BATAS_PELANGGARAN }}"
+                    data-jumlah-pelanggaran="{{ $jumlahPelanggaran ?? 0 }}">
 
                     @forelse ($soal as $index => $item)
 

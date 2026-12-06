@@ -382,13 +382,19 @@ class SiswaKuisController extends Controller
                     ->where('id_user', $user->id_user)
                     ->delete();
 
-                SesiKuis::create([
+                $dataSesi = [
                     'id_kuis' => $kuis->id_kuis,
                     'id_user' => $user->id_user,
                     'percobaan_ke' => $percobaanKe,
                     'waktu_mulai' => now(),
                     'waktu_selesai' => null,
-                ]);
+                ];
+
+                if (Schema::hasColumn('tr_sesi_kuis', 'jumlah_pelanggaran')) {
+                    $dataSesi['jumlah_pelanggaran'] = 0;
+                }
+
+                SesiKuis::create($dataSesi);
             });
         }
 
@@ -487,6 +493,16 @@ class SiswaKuisController extends Controller
                 ->with('info', 'Waktu habis, jawaban otomatis dikumpulkan.');
         }
 
+        $jumlahPelanggaran = (int) ($sesi->jumlah_pelanggaran ?? 0);
+
+        if ($jumlahPelanggaran >= self::BATAS_PELANGGARAN) {
+            $this->submission->submit($sesi);
+
+            return redirect()
+                ->route('siswa.kuis.hasil', $kuis->id_kuis)
+                ->with('error', 'Kuis dikumpulkan otomatis karena pelanggaran melebihi batas yang diizinkan.');
+        }
+
         /*
          * Ambil soal.
          */
@@ -511,7 +527,8 @@ class SiswaKuisController extends Controller
                 'kuis',
                 'soal',
                 'draftJawaban',
-                'batasWaktu'
+                'batasWaktu',
+                'jumlahPelanggaran'
             )
         );
     }
@@ -638,7 +655,7 @@ class SiswaKuisController extends Controller
 
         // Naikkan penghitung secara atomik di database
         DB::update(
-            'UPDATE tr_sesi_kuis SET jumlah_pelanggaran = jumlah_pelanggaran + 1 WHERE id_sesi = ? AND waktu_selesai IS NULL',
+            'UPDATE tr_sesi_kuis SET jumlah_pelanggaran = COALESCE(jumlah_pelanggaran, 0) + 1 WHERE id_sesi = ? AND waktu_selesai IS NULL',
             [$sesi->id_sesi]
         );
 

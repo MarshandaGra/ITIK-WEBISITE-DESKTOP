@@ -66,17 +66,8 @@
         <span>@include('partials.icon', ['name' => 'chevron-right'])</span>
         @if ($materiTerpilih)
             <a href="{{ url('/siswa/kuis?mapel=' . $mapelTerpilih->id_mapel) }}">{{ $mapelTerpilih->nama_mapel }}</a>
-<<<<<<< HEAD
             <span>@include('partials.icon', ['name' => 'chevron-right'])</span>
             <strong>{{ $materiTerpilih->bab ? $materiTerpilih->bab . ' - ' : '' }}{{ $materiTerpilih->judul }}</strong>
-=======
-<<<<<<< HEAD
-            <span>@include('partials.icon', ['name' => 'chevron-right'])</span>
-            <strong>{{ $materiTerpilih->bab ? $materiTerpilih->bab . ' - ' : '' }}{{ $materiTerpilih->judul }}</strong>
-=======
-            <span>›</span>
-            <strong>{{ $materiTerpilih->bab ? $materiTerpilih->bab . ' - ' : '' }}{{ str_replace('_', ' ', $materiTerpilih->judul) }}</strong>
->>>>>>> fix/https-kuis
         @else
             <strong>{{ $mapelTerpilih->nama_mapel }}</strong>
         @endif

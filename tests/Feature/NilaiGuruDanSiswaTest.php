@@ -569,6 +569,21 @@ class NilaiGuruDanSiswaTest extends TestCase
             'id_soal' => $soal->id_soal,
             'jawaban_teks' => 'Jawaban siswa.',
         ]);
+        $this->actingAs($this->guru, 'sanctum')
+            ->getJson('/api/guru/nilai')
+            ->assertOk()
+            ->assertJsonPath('data.0.id_mengerjakan', $pengerjaanApi->id_mengerjakan)
+            ->assertJsonPath('data.0.nilai', null)
+            ->assertJsonPath('data.0.boleh_menilai_essay', true);
+
+        $this->actingAs($this->guru, 'sanctum')
+            ->getJson('/api/guru/nilai/'.$pengerjaanApi->id_mengerjakan)
+            ->assertOk()
+            ->assertJsonPath('boleh_menilai_essay', true)
+            ->assertJsonPath('evaluasi_soal.0.id_soal', $soal->id_soal)
+            ->assertJsonPath('evaluasi_soal.0.penilaian_essay_tersedia', true)
+            ->assertJsonPath('evaluasi_soal.0.jawaban_teks', 'Jawaban siswa.');
+
         $request = Request::create('/api/guru/nilai/'.$pengerjaanApi->id_mengerjakan.'/essay/'.$soal->id_soal, 'POST', [
             'nilai' => '35',
             'catatan_guru' => 'Cukup baik.',

@@ -758,6 +758,79 @@ class ApiTest extends TestCase
             ->assertJsonCount(1, 'data');
     }
 
+    public function test_mobile_quiz_created_from_material_is_assigned_to_its_classes(): void
+    {
+        $teacher = $this->createUser('guru', 'teacher@example.test');
+        $student = $this->createUser('siswa', 'student@example.test');
+        $materi = Materi::create([
+            'id_materi' => 'M001',
+            'judul' => 'Materi kelas',
+            'id_user' => $teacher->id_user,
+        ]);
+        $this->assignStudentAndMateriToClass($student, $materi);
+
+        $this->actingAs($teacher, 'sanctum')
+            ->postJson('/api/guru/kuis', [
+                'judul' => 'Kuis dari mobile',
+                'kategori' => 'kuis harian',
+                'alokasi_waktu' => 30,
+                'kkm' => 70,
+                'materi' => [$materi->id_materi],
+            ])
+            ->assertCreated()
+            ->assertJsonPath('data.id_kuis', 'K001');
+
+        $this->assertDatabaseHas('tp_kuis_kelas', [
+            'id_kuis' => 'K001',
+            'id_kelas' => 'KLS001',
+        ]);
+    }
+
+    public function test_student_can_see_and_start_legacy_quiz_via_its_material_class(): void
+    {
+        $student = $this->createUser('siswa', 'student@example.test');
+        $teacher = $this->createUser('guru', 'teacher@example.test');
+        $materi = Materi::create([
+            'id_materi' => 'M001',
+            'judul' => 'Materi kelas',
+            'id_user' => $teacher->id_user,
+        ]);
+        $this->assignStudentAndMateriToClass($student, $materi);
+
+        $kuis = Kuis::create([
+            'id_kuis' => 'K001',
+            'judul' => 'Kuis mobile yang sudah terbit',
+            'kategori' => 'kuis harian',
+            'alokasi_waktu' => 30,
+            'kkm' => 70,
+            'id_user' => $teacher->id_user,
+            'status_publikasi' => 'terbit',
+            'is_aktif' => true,
+        ]);
+        $kuis->materi()->sync([$materi->id_materi]);
+        Soal::create([
+            'id_soal' => 'S001',
+            'id_kuis' => $kuis->id_kuis,
+            'pertanyaan' => 'Pertanyaan?',
+            'opsi_a' => 'A',
+            'opsi_b' => 'B',
+            'opsi_c' => 'C',
+            'opsi_d' => 'D',
+            'jawaban' => 'A',
+            'bobot' => 100,
+        ]);
+
+        $this->actingAs($student, 'sanctum')
+            ->getJson('/api/siswa/kuis')
+            ->assertOk()
+            ->assertJsonPath('data.0.id_kuis', $kuis->id_kuis)
+            ->assertJsonCount(1, 'data');
+
+        $this->postJson("/api/siswa/kuis/{$kuis->id_kuis}/mulai")
+            ->assertOk()
+            ->assertJsonPath('message', 'Sesi kuis siap dikerjakan.');
+    }
+
     public function test_student_can_submit_a_quiz_and_retain_answers_for_evaluation(): void
     {
         $student = $this->createUser('siswa', 'student@example.test');

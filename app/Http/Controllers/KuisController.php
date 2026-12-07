@@ -8,6 +8,7 @@ use App\Models\Materi;
 use App\Models\Pengajaran;
 use App\Models\Remedial;
 use App\Models\TahunAjaran;
+use App\Services\KuisBobotService;
 use App\Services\KuisPenilaianService;
 use App\Services\KuisPrePostUnikService;
 use App\Support\MengaturPaginasi;
@@ -897,7 +898,7 @@ class KuisController extends Controller
             }
 
             if ($kuis->soal()->count() > 0) {
-                $this->seimbangkanBobot($kuis);
+                app(KuisBobotService::class)->seimbangkan($kuis);
                 $totalBobot = (float) $kuis->soal()->sum('bobot');
             }
 
@@ -955,25 +956,4 @@ class KuisController extends Controller
         }
     }
 
-    private function seimbangkanBobot(Kuis $kuis): void
-    {
-        $soalList = $kuis->soal()->orderBy('id_soal')->get();
-        $total = $soalList->count();
-
-        if ($total === 0) {
-            return;
-        }
-
-        $bobotPerSoal = round(100 / $total, 2);
-        $totalTerhitung = $bobotPerSoal * $total;
-        $selisih = round(100 - $totalTerhitung, 2);
-
-        foreach ($soalList as $index => $item) {
-            $bobotIni = $bobotPerSoal;
-            if ($index === $total - 1 && $selisih != 0) {
-                $bobotIni = round($bobotIni + $selisih, 2);
-            }
-            $item->update(['bobot' => $bobotIni]);
-        }
-    }
 }

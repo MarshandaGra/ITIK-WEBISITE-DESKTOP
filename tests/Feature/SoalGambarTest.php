@@ -468,6 +468,41 @@ class SoalGambarTest extends TestCase
         Storage::disk('public')->assertMissing($pathGambar);
     }
 
+    public function test_api_guru_menyimpan_gambar_soal_dan_mengembalikan_url(): void
+    {
+        Storage::fake('public');
+        $gambar = UploadedFile::fake()->image('diagram.png', 600, 400);
+
+        $response = $this->actingAs($this->guru, 'sanctum')->post(
+            '/api/guru/kuis/'.$this->kuis->id_kuis.'/soal',
+            [
+                'tipe' => 'pilihan_ganda',
+                'pertanyaan' => 'Perhatikan diagram ini.',
+                'opsi_a' => 'A',
+                'opsi_b' => 'B',
+                'opsi_c' => 'C',
+                'opsi_d' => 'D',
+                'jawaban' => 'A',
+                'gambar' => $gambar,
+            ]
+        );
+
+        $response->assertCreated();
+        $data = $response->json('data');
+        $this->assertArrayNotHasKey('gambar', $data);
+        $this->assertNotEmpty($data['gambar_url']);
+
+        $soal = Soal::findOrFail($data['id_soal']);
+        $this->assertNotEmpty($soal->gambar);
+        Storage::disk('public')->assertExists($soal->gambar);
+
+        $detail = $this->actingAs($this->guru, 'sanctum')
+            ->getJson('/api/guru/kuis/'.$this->kuis->id_kuis);
+        $detail->assertOk();
+        $this->assertNotEmpty($detail->json('data.soal.0.gambar_url'));
+        $this->assertArrayNotHasKey('gambar', $detail->json('data.soal.0'));
+    }
+
     public function test_gambar_tidak_muncul_di_respons_api(): void
     {
         $soal = Soal::create([

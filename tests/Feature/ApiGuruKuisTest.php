@@ -182,7 +182,30 @@ class ApiGuruKuisTest extends TestCase
         $this->postJson('/api/guru/kuis/K001/soal', $this->questionPayload())
             ->assertCreated()
             ->assertJsonPath('data.id_soal', 'S001')
-            ->assertJsonPath('data.jawaban', 'A');
+            ->assertJsonPath('data.jawaban', 'A')
+            ->assertJsonPath('data.bobot', '100.00');
+
+        $this->postJson('/api/guru/kuis/K001/soal', $this->questionPayload([
+            'pertanyaan' => 'Pertanyaan kedua?',
+        ]))
+            ->assertCreated()
+            ->assertJsonPath('data.id_soal', 'S002')
+            ->assertJsonPath('data.bobot', '50.00');
+
+        $this->postJson('/api/guru/kuis/K001/soal', $this->questionPayload([
+            'pertanyaan' => 'Pertanyaan ketiga?',
+        ]))
+            ->assertCreated()
+            ->assertJsonPath('data.id_soal', 'S003')
+            ->assertJsonPath('data.bobot', '33.34');
+        $this->assertDatabaseHas('soal', [
+            'id_soal' => 'S001',
+            'bobot' => '33.33',
+        ]);
+        $this->assertDatabaseHas('soal', [
+            'id_soal' => 'S002',
+            'bobot' => '33.33',
+        ]);
 
         $this->putJson('/api/guru/kuis/K001/soal/S001', $this->questionPayload([
             'pertanyaan' => 'Pertanyaan diperbarui?',
@@ -190,11 +213,29 @@ class ApiGuruKuisTest extends TestCase
         ]))
             ->assertOk()
             ->assertJsonPath('data.pertanyaan', 'Pertanyaan diperbarui?')
-            ->assertJsonPath('data.bobot', '80.00');
+            ->assertJsonPath('data.bobot', '33.33');
 
         $this->getJson('/api/guru/kuis/K001')
             ->assertOk()
             ->assertJsonPath('data.soal.0.id_soal', 'S001');
+
+        $this->deleteJson('/api/guru/kuis/K001/soal/S003')
+            ->assertOk();
+        $this->assertDatabaseHas('soal', [
+            'id_soal' => 'S001',
+            'bobot' => '50.00',
+        ]);
+        $this->assertDatabaseHas('soal', [
+            'id_soal' => 'S002',
+            'bobot' => '50.00',
+        ]);
+
+        $this->deleteJson('/api/guru/kuis/K001/soal/S002')
+            ->assertOk();
+        $this->assertDatabaseHas('soal', [
+            'id_soal' => 'S001',
+            'bobot' => '100.00',
+        ]);
 
         $this->deleteJson('/api/guru/kuis/K001/soal/S001')
             ->assertOk();
@@ -253,12 +294,21 @@ class ApiGuruKuisTest extends TestCase
             'id_soal' => 'S001',
             'id_kuis' => $quiz->id_kuis,
             ...$this->questionPayload(),
+            'bobot' => 20,
+        ]);
+        Soal::create([
+            'id_soal' => 'S002',
+            'id_kuis' => $quiz->id_kuis,
+            ...$this->questionPayload(['pertanyaan' => 'Pertanyaan kedua?']),
+            'bobot' => 80,
         ]);
 
         $this->actingAs($this->guru, 'sanctum')
             ->postJson('/api/guru/kuis/K001/publish')
             ->assertOk()
             ->assertJsonPath('data.status_publikasi', 'terbit');
+        $this->assertDatabaseHas('soal', ['id_soal' => 'S001', 'bobot' => '50.00']);
+        $this->assertDatabaseHas('soal', ['id_soal' => 'S002', 'bobot' => '50.00']);
     }
 
     private function quizPayload(array $overrides = []): array
@@ -282,7 +332,6 @@ class ApiGuruKuisTest extends TestCase
             'opsi_c' => 'Pilihan C',
             'opsi_d' => 'Pilihan D',
             'jawaban' => 'A',
-            'bobot' => 100,
             'tingkat_kesulitan' => 'mudah',
         ], $overrides);
     }

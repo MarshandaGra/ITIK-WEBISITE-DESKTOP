@@ -143,17 +143,32 @@ class SiswaController extends Controller
         $idKelas = (Schema::hasTable('tp_anggota_kelas') && Schema::hasTable('tp_kuis_kelas'))
             ? Kelas::kelasAktifSiswa($user)
             : null;
+        $materiKelasFallback = Schema::hasTable('tp_materi_kuis')
+            && Schema::hasTable('tp_materi_kelas')
+            && Schema::hasTable('tp_kuis_kelas');
 
         $kuis = Kuis::query()
             ->where('status_publikasi', 'terbit')
             ->where('is_aktif', true)
             ->whereHas('soal')
-            ->where(function (Builder $query) use ($user, $idKelas): void {
-                $query->where(function (Builder $subQ) use ($idKelas): void {
+            ->where(function (Builder $query) use ($user, $idKelas, $materiKelasFallback): void {
+                $query->where(function (Builder $subQ) use ($idKelas, $materiKelasFallback): void {
                     $subQ->where('kategori', '!=', 'remedial');
                     if (Schema::hasTable('tp_kuis_kelas')) {
                         if ($idKelas) {
-                            $subQ->whereHas('kelas', fn (Builder $k) => $k->where('tp_kuis_kelas.id_kelas', $idKelas));
+                            $subQ->where(function (Builder $assignment) use ($idKelas, $materiKelasFallback): void {
+                                $assignment->whereHas('kelas', fn (Builder $kelas) => $kelas
+                                    ->where('tp_kuis_kelas.id_kelas', $idKelas));
+
+                                if ($materiKelasFallback) {
+                                    $assignment->orWhere(function (Builder $fallback) use ($idKelas): void {
+                                        $fallback->whereDoesntHave('kelas')
+                                            ->whereHas('materi', fn (Builder $materi) => $materi
+                                                ->whereHas('kelasTerkait', fn (Builder $kelas) => $kelas
+                                                    ->where('tp_materi_kelas.id_kelas', $idKelas)));
+                                    });
+                                }
+                            });
                         } else {
                             $subQ->whereDoesntHave('kelas');
                         }
@@ -698,7 +713,20 @@ class SiswaController extends Controller
             if (Schema::hasTable('tp_kuis_kelas') && Schema::hasTable('tp_anggota_kelas')) {
                 $idKelas = Kelas::kelasAktifSiswa($user);
                 if ($idKelas) {
-                    abort_unless($kuis->kelas()->where('tp_kuis_kelas.id_kelas', $idKelas)->exists(), 403, 'Kuis ini tidak ditugaskan untuk kelas Anda.');
+                    $ditugaskanKeKelas = $kuis->kelas()
+                        ->where('tp_kuis_kelas.id_kelas', $idKelas)
+                        ->exists();
+
+                    if (! $ditugaskanKeKelas && ! $kuis->kelas()->exists()
+                        && Schema::hasTable('tp_materi_kuis')
+                        && Schema::hasTable('tp_materi_kelas')) {
+                        $ditugaskanKeKelas = $kuis->materi()
+                            ->whereHas('kelasTerkait', fn (Builder $kelas) => $kelas
+                                ->where('tp_materi_kelas.id_kelas', $idKelas))
+                            ->exists();
+                    }
+
+                    abort_unless($ditugaskanKeKelas, 403, 'Kuis ini tidak ditugaskan untuk kelas Anda.');
                 } elseif ($kuis->kelas()->exists()) {
                     abort(403, 'Kuis ini tidak ditugaskan untuk kelas Anda.');
                 }

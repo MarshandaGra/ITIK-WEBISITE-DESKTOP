@@ -4,6 +4,7 @@ namespace App\Http\Controllers;
 
 use App\Models\Kuis;
 use App\Models\Soal;
+use App\Services\KuisBobotService;
 use App\Services\KuisPenilaianService;
 use App\Support\MengaturPaginasi;
 use Illuminate\Http\Request;
@@ -148,7 +149,7 @@ class SoalController extends Controller
             ]);
 
             // Seimbangkan bobot seluruh soal secara otomatis (skala 100 dibagi rata)
-            $this->seimbangkanBobot($kuis);
+            app(KuisBobotService::class)->seimbangkan($kuis);
 
             return redirect()
                 ->route('kuis.soal.index', $kuis->id_kuis)
@@ -273,7 +274,7 @@ class SoalController extends Controller
                 Storage::disk('public')->delete($gambarLamaUntukDihapus);
             }
 
-            $this->seimbangkanBobot($kuis);
+            app(KuisBobotService::class)->seimbangkan($kuis);
 
             return redirect()
                 ->route('kuis.soal.index', $kuis->id_kuis)
@@ -305,7 +306,7 @@ class SoalController extends Controller
                 Storage::disk('public')->delete($gambarPath);
             }
 
-            $this->seimbangkanBobot($kuis);
+            app(KuisBobotService::class)->seimbangkan($kuis);
 
             return redirect()
                 ->route('kuis.soal.index', $kuis->id_kuis)
@@ -390,28 +391,6 @@ class SoalController extends Controller
             throw ValidationException::withMessages([
                 'kuis' => 'Kuis tidak dapat diubah selama masih ada jawaban yang menunggu penilaian.',
             ]);
-        }
-    }
-
-    private function seimbangkanBobot(Kuis $kuis): void
-    {
-        $soalList = $kuis->soal()->orderBy('id_soal')->get();
-        $total = $soalList->count();
-
-        if ($total === 0) {
-            return;
-        }
-
-        $bobotPerSoal = round(100 / $total, 2);
-        $totalTerhitung = $bobotPerSoal * $total;
-        $selisih = round(100 - $totalTerhitung, 2);
-
-        foreach ($soalList as $index => $item) {
-            $bobotIni = $bobotPerSoal;
-            if ($index === $total - 1 && $selisih != 0) {
-                $bobotIni = round($bobotIni + $selisih, 2);
-            }
-            $item->update(['bobot' => $bobotIni]);
         }
     }
 

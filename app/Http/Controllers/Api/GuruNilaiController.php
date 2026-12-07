@@ -3,12 +3,15 @@
 namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;
+use App\Models\DraftJawaban;
 use App\Models\Mengerjakan;
+use App\Models\NilaiEssay;
 use App\Models\SesiKuis;
 use App\Models\Soal;
 use App\Services\KuisEssayGradingService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Storage;
 
 class GuruNilaiController extends Controller
 {
@@ -32,7 +35,7 @@ class GuruNilaiController extends Controller
 
         $query = Mengerjakan::query()
             ->dikelolaOlehGuru($request->user())
-            ->with(['kuis:id_kuis,judul,kategori,kkm', 'siswa:id_user,nama_lengkap,nomor_induk,kelas', 'validator:id_user,nama_lengkap', 'remedialSiswa'])
+            ->with(['kuis:id_kuis,judul,kategori,kkm,id_user', 'siswa:id_user,nama_lengkap,nomor_induk,kelas', 'validator:id_user,nama_lengkap', 'remedialSiswa'])
             ->where('status_pengerjaan', 'final')
             ->orderBy('status_validasi')
             ->orderByDesc('tanggal');
@@ -66,7 +69,7 @@ class GuruNilaiController extends Controller
                     $sesi->percobaan_ke,
                 ]));
 
-            $hasilPadaHalaman->each(function (Mengerjakan $hasil) use ($sesiKuis): void {
+            $hasilPadaHalaman->each(function (Mengerjakan $hasil) use ($sesiKuis, $request): void {
                 $key = implode('|', [
                     $hasil->id_kuis,
                     $hasil->id_user,
@@ -82,6 +85,12 @@ class GuruNilaiController extends Controller
                     : null;
 
                 $hasil->setAttribute('durasi_detik', $durasi);
+                $hasil->setAttribute(
+                    'boleh_menilai_essay',
+                    $hasil->status_pengerjaan === 'final'
+                        && $hasil->status_validasi === 'menunggu penilaian'
+                        && $hasil->kuis?->id_user === $request->user()->id_user
+                );
             });
         }
 
@@ -92,12 +101,54 @@ class GuruNilaiController extends Controller
     {
         abort_unless($mengerjakan->dikelolaOleh($request->user()), 403);
 
+        $mengerjakan->load([
+            'siswa:id_user,nama_lengkap,nomor_induk,kelas',
+            'kuis:id_kuis,judul,kategori,kkm,id_user',
+            'validator:id_user,nama_lengkap',
+        ]);
+        $soal = $mengerjakan->kuis->soal()->orderBy('id_soal')->get();
+        $draftJawaban = DraftJawaban::query()
+            ->where('id_kuis', $mengerjakan->id_kuis)
+            ->where('id_user', $mengerjakan->id_user)
+            ->get()
+            ->keyBy('id_soal');
+        $nilaiEssay = NilaiEssay::query()
+            ->where('id_mengerjakan', $mengerjakan->id_mengerjakan)
+            ->get()
+            ->keyBy('id_soal');
+        $evaluasiSoal = $soal->map(function (Soal $item) use ($draftJawaban, $nilaiEssay): array {
+            $penilaian = $nilaiEssay->get($item->id_soal);
+            $gambar = $item->gambar;
+
+            return [
+                'id_soal' => $item->id_soal,
+                'tipe_soal' => $item->tipe,
+                'pertanyaan' => $item->pertanyaan,
+                'opsi_a' => $item->opsi_a,
+                'opsi_b' => $item->opsi_b,
+                'opsi_c' => $item->opsi_c,
+                'opsi_d' => $item->opsi_d,
+                'opsi_e' => $item->opsi_e,
+                'jawaban_benar' => $item->tipe === 'essay' ? null : $item->jawaban,
+                'jawaban_dipilih' => $draftJawaban->get($item->id_soal)?->jawaban_dipilih,
+                'jawaban_teks' => $penilaian?->jawaban_teks,
+                'bobot' => $item->bobot,
+                'nilai_essay' => $penilaian?->nilai,
+                'catatan_guru' => $penilaian?->catatan_guru,
+                'penilaian_essay_tersedia' => $penilaian !== null,
+                'gambar_url' => $gambar && Storage::disk('public')->exists($gambar)
+                    ? Storage::disk('public')->url($gambar)
+                    : null,
+            ];
+        });
+
         return response()->json([
-            'data' => $mengerjakan->load([
-                'siswa:id_user,nama_lengkap,nomor_induk,kelas',
-                'kuis:id_kuis,judul,kategori,kkm',
-                'validator:id_user,nama_lengkap',
-            ]),
+            'data' => $mengerjakan,
+            'evaluasi_soal' => $evaluasiSoal,
+            'boleh_menilai_essay' => $mengerjakan->status_pengerjaan === 'final'
+                && $mengerjakan->status_validasi === 'menunggu penilaian'
+                && $mengerjakan->kuis->id_user === $request->user()->id_user
+                && $soal->contains('tipe', 'essay'),
         ]);
     }
 

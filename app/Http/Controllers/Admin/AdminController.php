@@ -66,8 +66,8 @@ class AdminController extends Controller
                 'regex:/\A[a-z0-9_]+\z/',
                 Rule::unique('tm_user', 'nomor_induk'),
             ],
-            'nama_lengkap' => ['required', 'string', 'max:100'],
-            'email' => ['nullable', 'email', 'max:100', Rule::unique('tm_user', 'email')],
+            'email' => ['required', 'email', 'max:100', Rule::unique('tm_user', 'email')],
+            'password' => ['required', 'string', 'min:6'],
         ], [
             'username.regex' => 'Username hanya boleh berisi huruf kecil, angka, dan garis bawah.',
             'username.unique' => 'Username tersebut sudah digunakan sebagai username, NISN, atau NIP.',
@@ -77,11 +77,11 @@ class AdminController extends Controller
         $admin = User::create([
             'id_user' => $this->idBerikutnya('tm_user', 'id_user', 'U'),
             'nomor_induk' => $validated['username'],
-            'nama_lengkap' => $validated['nama_lengkap'],
+            'nama_lengkap' => $validated['username'],
             'role' => 'admin',
             'status' => 'aktif',
-            'email' => $validated['email'] ?? null,
-            'password' => $validated['username'],
+            'email' => $validated['email'],
+            'password' => $validated['password'],
             'wajib_ganti_password' => true,
             'dibuat_oleh' => Auth::id(),
         ]);

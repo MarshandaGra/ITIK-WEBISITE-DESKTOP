@@ -257,6 +257,57 @@ class PelanggaranOtomatisTest extends TestCase
         $this->assertDatabaseCount('tr_mengerjakan', 1);
     }
 
+    public function test_halaman_kerjakan_otomatis_mengumpulkan_jika_pelanggaran_sudah_mencapai_batas(): void
+    {
+        $siswa = $this->buatSiswaDanKuis();
+        DB::table('tr_sesi_kuis')
+            ->where('id_kuis', 'Q001')
+            ->where('id_user', 'S001')
+            ->update(['jumlah_pelanggaran' => 3]);
+
+        $response = $this->actingAs($siswa)->get(route('siswa.kuis.kerjakan', 'Q001'));
+
+        $response->assertRedirect(route('siswa.kuis.hasil', 'Q001'));
+        $response->assertSessionHas('error');
+
+        $sesi = DB::table('tr_sesi_kuis')->where('id_kuis', 'Q001')->where('id_user', 'S001')->first();
+        $this->assertNotNull($sesi->waktu_selesai);
+        $this->assertDatabaseHas('tr_mengerjakan', [
+            'id_kuis' => 'Q001',
+            'id_user' => 'S001',
+            'status_pengerjaan' => 'final',
+        ]);
+    }
+
+    public function test_halaman_kerjakan_menampilkan_jumlah_pelanggaran_dan_batas(): void
+    {
+        $siswa = $this->buatSiswaDanKuis();
+        DB::table('tr_sesi_kuis')
+            ->where('id_kuis', 'Q001')
+            ->where('id_user', 'S001')
+            ->update(['jumlah_pelanggaran' => 2]);
+
+        $response = $this->actingAs($siswa)->get(route('siswa.kuis.kerjakan', 'Q001'));
+
+        $response->assertOk();
+        $response->assertSee('data-batas="3"', false);
+        $response->assertSee('data-jumlah-pelanggaran="2"', false);
+        $response->assertSee('PERINGATAN (2/3)', false);
+    }
+
+    public function test_migration_menambahkan_kolom_jumlah_pelanggaran_ke_tr_sesi_kuis(): void
+    {
+        Schema::table('tr_sesi_kuis', function (Blueprint $table): void {
+            $table->dropColumn('jumlah_pelanggaran');
+        });
+        $this->assertFalse(Schema::hasColumn('tr_sesi_kuis', 'jumlah_pelanggaran'));
+
+        $migration = require database_path('migrations/2026_12_06_190718_add_jumlah_pelanggaran_to_tr_sesi_kuis_table.php');
+        $migration->up();
+
+        $this->assertTrue(Schema::hasColumn('tr_sesi_kuis', 'jumlah_pelanggaran'));
+    }
+
     private function buatSiswaDanKuis(bool $denganEssay = false): User
     {
         DB::table('tm_tahun_ajaran')->insert([

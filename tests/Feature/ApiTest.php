@@ -596,6 +596,64 @@ class ApiTest extends TestCase
             ->assertJsonPath('data.0.progress', []);
     }
 
+    public function test_student_materi_and_quiz_lists_include_related_subject_code_and_name(): void
+    {
+        $student = $this->createUser('siswa', 'student@example.test');
+        $teacher = $this->createUser('guru', 'teacher@example.test');
+        $mapel = Mapel::create([
+            'id_mapel' => 'MP001',
+            'kode_mapel' => 'BINDO',
+            'nama_mapel' => 'Bahasa Indonesia',
+            'is_aktif' => true,
+        ]);
+        $materi = Materi::create([
+            'id_materi' => 'M001',
+            'judul' => 'Materi Bahasa Indonesia',
+            'id_mapel' => $mapel->id_mapel,
+            'id_user' => $teacher->id_user,
+            'is_aktif' => true,
+        ]);
+        $this->assignStudentAndMateriToClass($student, $materi);
+
+        $kuis = Kuis::create([
+            'id_kuis' => 'K001',
+            'judul' => 'Kuis Bahasa Indonesia',
+            'kategori' => 'kuis harian',
+            'id_mapel' => $mapel->id_mapel,
+            'alokasi_waktu' => 30,
+            'kkm' => 70,
+            'id_user' => $teacher->id_user,
+            'status_publikasi' => 'terbit',
+            'is_aktif' => true,
+        ]);
+        DB::table('tp_kuis_kelas')->insert([
+            'id_kuis' => $kuis->id_kuis,
+            'id_kelas' => 'KLS001',
+        ]);
+        Soal::create([
+            'id_soal' => 'S001',
+            'id_kuis' => $kuis->id_kuis,
+            'pertanyaan' => 'Pertanyaan?',
+            'opsi_a' => 'A',
+            'opsi_b' => 'B',
+            'jawaban' => 'A',
+            'bobot' => 100,
+        ]);
+
+        $this->actingAs($student, 'sanctum')
+            ->getJson('/api/siswa/materi')
+            ->assertOk()
+            ->assertJsonPath('data.0.kode_mapel', 'BINDO')
+            ->assertJsonPath('data.0.nama_mapel', 'Bahasa Indonesia')
+            ->assertJsonPath('data.0.mata_pelajaran', 'Bahasa Indonesia');
+
+        $this->actingAs($student, 'sanctum')
+            ->getJson('/api/siswa/kuis')
+            ->assertOk()
+            ->assertJsonPath('data.0.kode_mapel', 'BINDO')
+            ->assertJsonPath('data.0.nama_mapel', 'Bahasa Indonesia');
+    }
+
     public function test_student_quiz_response_does_not_include_answer_keys_or_scores(): void
     {
         $student = $this->createUser('siswa', 'student@example.test');
@@ -947,6 +1005,63 @@ class ApiTest extends TestCase
             'id_soal' => 'S001',
             'jawaban_teks' => 'Penjelasan siswa',
         ]);
+    }
+
+    public function test_evaluation_is_available_when_student_submits_without_answers(): void
+    {
+        $student = $this->createUser('siswa', 'student@example.test');
+        $kuis = Kuis::create([
+            'id_kuis' => 'K001',
+            'judul' => 'Kuis Tanpa Jawaban',
+            'kategori' => 'kuis harian',
+            'alokasi_waktu' => 30,
+            'id_user' => $this->createUser('guru', 'teacher@example.test')->id_user,
+            'status_publikasi' => 'terbit',
+            'is_aktif' => true,
+        ]);
+        Soal::create([
+            'id_soal' => 'S001',
+            'id_kuis' => $kuis->id_kuis,
+            'pertanyaan' => 'Pertanyaan pertama?',
+            'opsi_a' => 'A',
+            'opsi_b' => 'B',
+            'jawaban' => 'A',
+            'bobot' => 50,
+        ]);
+        Soal::create([
+            'id_soal' => 'S002',
+            'id_kuis' => $kuis->id_kuis,
+            'pertanyaan' => 'Pertanyaan kedua?',
+            'opsi_a' => 'A',
+            'opsi_b' => 'B',
+            'jawaban' => 'B',
+            'bobot' => 50,
+        ]);
+        SesiKuis::create([
+            'id_kuis' => $kuis->id_kuis,
+            'id_user' => $student->id_user,
+            'percobaan_ke' => 1,
+            'waktu_mulai' => now()->subMinutes(5),
+            'waktu_selesai' => now(),
+        ]);
+        $attempt = Mengerjakan::create([
+            'id_kuis' => $kuis->id_kuis,
+            'id_user' => $student->id_user,
+            'nilai' => 0,
+            'tanggal' => now()->toDateString(),
+            'percobaan_ke' => 1,
+            'status_pengerjaan' => 'final',
+            'status_validasi' => 'sudah divalidasi',
+        ]);
+
+        $this->actingAs($student, 'sanctum')
+            ->getJson("/api/siswa/nilai/{$attempt->id_mengerjakan}/evaluasi")
+            ->assertOk()
+            ->assertJsonPath('data.jawaban_tersedia', true)
+            ->assertJsonPath('data.jumlah_soal', 2)
+            ->assertJsonPath('data.jumlah_benar', 0)
+            ->assertJsonPath('data.jumlah_salah', 2)
+            ->assertJsonCount(2, 'data.soal');
     }
 
     public function test_student_cannot_read_another_students_quiz_evaluation(): void

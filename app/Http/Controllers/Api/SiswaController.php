@@ -53,6 +53,7 @@ class SiswaController extends Controller
             ->with([
                 'progress' => fn ($query) => $query->where('id_user', $user->id_user),
                 'kelasTerkait:id_kelas,nama_kelas,tingkat',
+                'mapel:id_mapel,kode_mapel,nama_mapel',
             ])
             ->orderByDesc('created_at')
             ->orderByDesc('id_materi')
@@ -184,11 +185,20 @@ class SiswaController extends Controller
             ->with([
                 'materi:id_materi,judul,bab',
                 'materi.kelasTerkait:id_kelas,nama_kelas,tingkat',
+                'mapel:id_mapel,kode_mapel,nama_mapel',
             ])
             ->withCount('soal')
             ->orderByDesc('created_at')
             ->orderByDesc('id_kuis')
             ->paginate(20);
+
+        $kuis->getCollection()->transform(function (Kuis $item): array {
+            return [
+                ...$item->toArray(),
+                'kode_mapel' => $item->mapel?->kode_mapel,
+                'nama_mapel' => $item->mapel?->nama_mapel,
+            ];
+        });
 
         return response()->json($kuis);
     }
@@ -207,6 +217,9 @@ class SiswaController extends Controller
             ...$payload,
             'id_kelas' => $kelas->pluck('id_kelas')->all(),
             'kelas' => $kelas->pluck('nama_kelas')->all(),
+            'kode_mapel' => $materi->mapel?->kode_mapel,
+            'nama_mapel' => $materi->mapel?->nama_mapel,
+            'mata_pelajaran' => $materi->mapel?->nama_mapel,
             'pdf_url' => $materi->pdfUrl(),
         ];
     }
@@ -598,8 +611,7 @@ class SiswaController extends Controller
             ->where('id_mengerjakan', $mengerjakan->id_mengerjakan)
             ->get()
             ->keyBy('id_soal');
-        $jawabanTersedia = (int) $percobaanTerakhir === (int) $mengerjakan->percobaan_ke
-            && ($draftJawaban->isNotEmpty() || $nilaiEssay->isNotEmpty());
+        $jawabanTersedia = (int) $percobaanTerakhir === (int) $mengerjakan->percobaan_ke;
 
         if (! $jawabanTersedia) {
             return response()->json([

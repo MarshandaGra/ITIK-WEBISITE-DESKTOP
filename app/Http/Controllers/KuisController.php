@@ -2,18 +2,20 @@
 
 namespace App\Http\Controllers;
 
+use App\Http\Requests\StoreKuisRequest;
 use App\Models\Kuis;
 use App\Models\Mapel;
 use App\Models\Materi;
 use App\Models\Pengajaran;
-use App\Models\Remedial;
 use App\Models\TahunAjaran;
-use App\Services\KuisBobotService;
+use App\Models\User;
 use App\Services\KuisPenilaianService;
 use App\Services\KuisPrePostUnikService;
+use App\Services\KuisPublicationService;
+use App\Services\KuisService;
 use App\Support\MengaturPaginasi;
-use App\Support\MenghasilkanId;
 use Carbon\Carbon;
+use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
@@ -24,7 +26,6 @@ use Illuminate\Validation\ValidationException;
 class KuisController extends Controller
 {
     use MengaturPaginasi;
-    use MenghasilkanId;
 
     public const KATEGORI = ['post-test', 'pre-test', 'kuis harian', 'ulangan', 'remedial'];
 
@@ -247,8 +248,10 @@ class KuisController extends Controller
         ));
     }
 
-    public function store(Request $request, KuisPrePostUnikService $kuisPrePostUnik)
-    {
+    public function store(
+        StoreKuisRequest $request,
+        KuisService $kuisService
+    ): RedirectResponse {
         $tahunAjaran = TahunAjaran::aktif();
 
         if (! $tahunAjaran) {
@@ -259,57 +262,9 @@ class KuisController extends Controller
                 ]);
         }
 
-        $validated = $request->validate([
-            'judul' => 'required|string|max:255',
-            'deskripsi' => 'nullable|string',
+        $validated = $request->validated();
 
-            'kategori' => ['required', Rule::in(self::KATEGORI)],
-
-            'id_mapel' => $this->aturanMapel(),
-
-            'kelas' => ['required', 'array', 'min:1'],
-            'kelas.*' => ['required', 'string', 'distinct'],
-
-            'tingkat_kesulitan' => ['required', Rule::in(['mudah', 'sedang', 'sulit'])],
-
-            'alokasi_waktu' => 'nullable|integer|min:1|max:300',
-            'kkm' => 'nullable|numeric|min:0|max:100',
-
-            'waktu_mulai' => 'nullable|date',
-            'waktu_selesai' => 'nullable|date',
-
-            'materi' => 'nullable|array',
-            'materi.*' => 'exists:tm_materi,id_materi',
-
-            'id_kuis_asal' => 'nullable|exists:tm_kuis,id_kuis',
-            'soal' => 'prohibited',
-
-            'tampil_jawaban' => ['nullable', Rule::in(self::PILIHAN_TAMPIL_JAWABAN)],
-            'izinkan_perulangan' => 'nullable|boolean',
-        ], [
-            'judul.required' => 'Judul kuis wajib diisi.',
-            'judul.max' => 'Judul kuis tidak boleh lebih dari 255 karakter.',
-            'kategori.required' => 'Kategori kuis wajib dipilih.',
-            'kategori.in' => 'Kategori kuis tidak valid. Pilih salah satu dari: post-test, pre-test, kuis harian, ulangan, atau remedial.',
-            'id_mapel.required' => 'Mata pelajaran wajib dipilih.',
-            'id_mapel.exists' => 'Mata pelajaran tidak tersedia atau di luar penugasan Anda.',
-            'kelas.required' => 'Pilih minimal satu kelas untuk kuis ini.',
-            'kelas.min' => 'Pilih minimal satu kelas untuk kuis ini.',
-            'tingkat_kesulitan.required' => 'Tingkat kesulitan wajib dipilih.',
-            'tingkat_kesulitan.in' => 'Tingkat kesulitan tidak valid. Pilih "mudah", "sedang", atau "sulit".',
-            'alokasi_waktu.integer' => 'Alokasi waktu harus berupa angka menit.',
-            'alokasi_waktu.min' => 'Alokasi waktu minimal 1 menit.',
-            'alokasi_waktu.max' => 'Alokasi waktu maksimal 300 menit.',
-            'kkm.numeric' => 'Nilai KKM harus berupa angka.',
-            'kkm.min' => 'Nilai KKM minimal 0.',
-            'kkm.max' => 'Nilai KKM maksimal 100.',
-            'waktu_mulai.date' => 'Format waktu mulai tidak valid.',
-            'waktu_selesai.date' => 'Format waktu selesai tidak valid.',
-            'materi.*.exists' => 'Materi yang dipilih tidak ditemukan.',
-            'soal.prohibited' => 'Gunakan endpoint soal untuk mengelola soal kuis.',
-        ]);
-
-        $kelasDipilih = array_values(array_unique($request->input('kelas', [])));
+        $kelasDipilih = array_values(array_unique($validated['kelas']));
         if (empty($kelasDipilih)) {
             throw ValidationException::withMessages([
                 'kelas' => 'Pilih minimal satu kelas untuk kuis ini.',
@@ -418,7 +373,6 @@ class KuisController extends Controller
             }
         }
 
-        $validated['id_kuis'] = $this->idBerikutnya('tm_kuis', 'id_kuis', 'K');
         $validated['id_tahun_ajaran'] = $tahunAjaran->id_tahun_ajaran;
 
         /*
@@ -447,31 +401,7 @@ class KuisController extends Controller
             unset($validated['izinkan_perulangan']);
         }
 
-        if (Schema::hasColumn('tm_kuis', 'izinkan_perulangan')) {
-            $validated['izinkan_perulangan'] = $request->boolean('izinkan_perulangan', true);
-        } else {
-            unset($validated['izinkan_perulangan']);
-        }
-
-        $kuis = DB::transaction(function () use ($validated, $materiIds, $idKuisAsal, $kelasDipilih, $kuisPrePostUnik): Kuis {
-            if (in_array($validated['kategori'], ['pre-test', 'post-test'], true)) {
-                $kuisPrePostUnik->pastikanUnikUntukMateri($materiIds, $validated['kategori']);
-            }
-
-            $kuis = Kuis::create($validated);
-            $kuis->kelas()->sync($kelasDipilih);
-
-            if ($kuis->kategori === 'remedial') {
-                Remedial::create([
-                    'id_kuis_remedial' => $kuis->id_kuis,
-                    'id_kuis_asal' => $idKuisAsal,
-                ]);
-            } elseif ($materiIds !== []) {
-                $kuis->materi()->sync($materiIds);
-            }
-
-            return $kuis;
-        });
+        $kuis = $kuisService->create($validated, $materiIds, $idKuisAsal, $kelasDipilih);
 
         Kuis::sinkronisasiStatus();
         $kuis->refresh();
@@ -744,11 +674,6 @@ class KuisController extends Controller
             } else {
                 unset($validated['izinkan_perulangan']);
             }
-            if (Schema::hasColumn('tm_kuis', 'izinkan_perulangan')) {
-                $validated['izinkan_perulangan'] = $request->boolean('izinkan_perulangan', true);
-            } else {
-                unset($validated['izinkan_perulangan']);
-            }
             $kuis->update($validated);
             $kuis->kelas()->sync($kelasDipilih);
 
@@ -791,156 +716,52 @@ class KuisController extends Controller
             ->with('success', 'Kuis berhasil diarsipkan.');
     }
 
-    public function publish($id)
-    {
-        return DB::transaction(function () use ($id) {
-            $kuis = Kuis::whereKey($id)->lockForUpdate()->firstOrFail();
-            $kuis->load('soal');
-            $user = Auth::user();
-
-            if ($user && $user->role === 'guru' && $kuis->id_user !== $user->id_user) {
-                abort(403, 'Anda tidak berhak mengubah status kuis milik guru lain.');
-            }
-
-            $this->pastikanTidakAdaPenilaianTertunda($kuis);
-
-            if ($kuis->status_publikasi !== 'draft') {
-                return back()->withErrors([
-                    'kuis' => 'Kuis ini sudah terbit dan tidak dapat dipublikasikan ulang.',
-                ]);
-            }
-
-            if (! $kuis->is_aktif) {
-                return back()->withErrors([
-                    'kuis' => 'Kuis yang sudah diarsipkan tidak dapat dipublikasikan.',
-                ]);
-            }
-
-            $errors = [];
-
-            if (empty($kuis->judul)) {
-                $errors[] = 'Judul kuis wajib diisi.';
-            }
-
-            if (empty($kuis->kategori)) {
-                $errors[] = 'Kategori kuis wajib diisi.';
-            }
-
-            if (empty($kuis->alokasi_waktu) || $kuis->alokasi_waktu <= 0) {
-                $errors[] = 'Alokasi waktu kuis wajib diisi dan harus lebih dari 0 menit.';
-            }
-
-            if ($kuis->kkm === null || $kuis->kkm < 0 || $kuis->kkm > 100) {
-                $errors[] = 'KKM wajib diisi dengan nilai antara 0 sampai 100.';
-            }
-
-            if ($kuis->kategori === 'ulangan') {
-                if (empty($kuis->waktu_mulai)) {
-                    $errors[] = 'Waktu mulai wajib diisi untuk kategori ulangan.';
-                }
-
-                if (empty($kuis->waktu_selesai)) {
-                    $errors[] = 'Waktu selesai wajib diisi untuk kategori ulangan.';
-                }
-
-                if ($kuis->waktu_mulai && $kuis->waktu_selesai && $kuis->waktu_selesai <= $kuis->waktu_mulai) {
-                    $errors[] = 'Waktu selesai harus lebih besar dari waktu mulai.';
-                }
-            }
-
-            if ($kuis->soal->count() === 0) {
-                $errors[] = 'Kuis belum memiliki soal. Tambahkan minimal 1 soal.';
-            }
-
-            $totalBobot = 0;
-
-            foreach ($kuis->soal as $index => $soal) {
-                $nomor = $index + 1;
-
-                if (empty(trim($soal->pertanyaan))) {
-                    $errors[] = "Soal nomor {$nomor}: pertanyaan wajib diisi.";
-                }
-
-                if ($soal->tipe === 'essay') {
-                    if (in_array(strtolower(trim((string) $kuis->kategori)), ['pre-test', 'post-test'], true)) {
-                        $errors[] = "Soal nomor {$nomor}: essay tidak diperbolehkan untuk pre-test atau post-test.";
-                    }
-                } else {
-                    foreach (['a', 'b', 'c', 'd'] as $opsiWajib) {
-                        if (empty(trim($soal->{'opsi_'.$opsiWajib} ?? ''))) {
-                            $label = strtoupper($opsiWajib);
-                            $errors[] = "Soal nomor {$nomor}: opsi {$label} wajib diisi.";
-                        }
-                    }
-
-                    if (empty($soal->jawaban)) {
-                        $errors[] = "Soal nomor {$nomor}: jawaban benar wajib ditentukan.";
-                    } else {
-                        $jawaban = strtoupper($soal->jawaban);
-
-                        if (! in_array($jawaban, ['A', 'B', 'C', 'D', 'E'])) {
-                            $errors[] = "Soal nomor {$nomor}: jawaban harus A, B, C, D, atau E.";
-                        } else {
-                            $opsi = 'opsi_'.strtolower($jawaban);
-
-                            if (empty(trim($soal->$opsi ?? ''))) {
-                                $errors[] = "Soal nomor {$nomor}: jawaban {$jawaban} dipilih tetapi opsi {$jawaban} kosong.";
-                            }
-                        }
-                    }
-                }
-
-                if ($soal->bobot === null || $soal->bobot <= 0) {
-                    $errors[] = "Soal nomor {$nomor}: bobot harus lebih dari 0.";
-                } else {
-                    $totalBobot += (float) $soal->bobot;
-                }
-            }
-
-            if ($kuis->soal()->count() > 0) {
-                app(KuisBobotService::class)->seimbangkan($kuis);
-                $totalBobot = (float) $kuis->soal()->sum('bobot');
-            }
-
-            if ($kuis->soal->count() > 0 && round($totalBobot, 2) != 100) {
-                $errors[] = 'Total bobot semua soal harus tepat 100. Total saat ini: '
-                    .number_format($totalBobot, 2).'.';
-            }
-
-            if (! empty($errors)) {
-                return back()->withErrors(['publish' => $errors])->withInput();
-            }
-
-            $kuis->update([
-                'status_publikasi' => 'terbit',
-                'id_publisher' => Auth::user()->id_user,
-            ]);
-
-            return redirect()
-                ->route('kuis.show', $kuis->id_kuis)
-                ->with('success', 'Kuis berhasil divalidasi dan dipublikasikan.');
-        });
-    }
-
-    public function unpublish($id)
+    public function publish(string $id, KuisPublicationService $publicationService): RedirectResponse
     {
         $kuis = Kuis::findOrFail($id);
         $user = Auth::user();
 
-        if ($user && $user->role === 'guru' && $kuis->id_user !== $user->id_user) {
+        if (! $user instanceof User) {
+            abort(403, 'Anda tidak memiliki akses.');
+        }
+
+        if ($user->role === 'guru' && $kuis->id_user !== $user->id_user) {
             abort(403, 'Anda tidak berhak mengubah status kuis milik guru lain.');
         }
 
-        if ($kuis->status_publikasi !== 'terbit') {
-            return back()->withErrors([
-                'kuis' => 'Kuis belum diterbitkan.',
-            ]);
+        $errors = $publicationService->publish($kuis, $user);
+
+        if ($errors !== []) {
+            $response = back()->withErrors($errors);
+
+            return array_key_exists('publish', $errors)
+                ? $response->withInput()
+                : $response;
         }
 
-        $kuis->update([
-            'status_publikasi' => 'draft',
-            'id_publisher' => null,
-        ]);
+        return redirect()
+            ->route('kuis.show', $kuis->id_kuis)
+            ->with('success', 'Kuis berhasil divalidasi dan dipublikasikan.');
+    }
+
+    public function unpublish(string $id, KuisPublicationService $publicationService): RedirectResponse
+    {
+        $kuis = Kuis::findOrFail($id);
+        $user = Auth::user();
+
+        if (! $user instanceof User) {
+            abort(403, 'Anda tidak memiliki akses.');
+        }
+
+        if ($user->role === 'guru' && $kuis->id_user !== $user->id_user) {
+            abort(403, 'Anda tidak berhak mengubah status kuis milik guru lain.');
+        }
+
+        $errors = $publicationService->unpublish($kuis);
+
+        if ($errors !== []) {
+            return back()->withErrors($errors);
+        }
 
         return redirect()
             ->route('kuis.show', $kuis->id_kuis)
@@ -955,5 +776,4 @@ class KuisController extends Controller
             ]);
         }
     }
-
 }

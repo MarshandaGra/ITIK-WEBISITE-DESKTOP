@@ -78,11 +78,24 @@ class KuisJadwalValidationTest extends TestCase
             'judul' => 'Kuis Harian 1',
             'kategori' => 'kuis harian',
             'id_mapel' => $this->mapel->id_mapel,
+            'kelas' => ['KLS01'],
             'tingkat_kesulitan' => 'mudah',
             'waktu_mulai' => Carbon::now()->subMinutes(10)->format('Y-m-d H:i'),
         ]);
 
         $response->assertSessionHasErrors(['waktu_mulai']);
+    }
+
+    public function test_store_kuis_menolak_judul_yang_melebihi_batas_kolom(): void
+    {
+        $response = $this->actingAs($this->guru)->post(route('kuis.store'), [
+            'judul' => str_repeat('a', 151),
+        ]);
+
+        $response->assertSessionHasErrors([
+            'judul' => 'Judul kuis tidak boleh lebih dari 150 karakter.',
+        ]);
+        $this->assertDatabaseMissing('tm_kuis', ['judul' => str_repeat('a', 151)]);
     }
 
     public function test_store_kuis_menolak_waktu_selesai_di_masa_lalu(): void
@@ -91,6 +104,7 @@ class KuisJadwalValidationTest extends TestCase
             'judul' => 'Kuis Harian 2',
             'kategori' => 'kuis harian',
             'id_mapel' => $this->mapel->id_mapel,
+            'kelas' => ['KLS01'],
             'tingkat_kesulitan' => 'mudah',
             'waktu_selesai' => Carbon::now()->subMinutes(5)->format('Y-m-d H:i'),
         ]);
@@ -107,6 +121,7 @@ class KuisJadwalValidationTest extends TestCase
             'judul' => 'Kuis Harian 3',
             'kategori' => 'kuis harian',
             'id_mapel' => $this->mapel->id_mapel,
+            'kelas' => ['KLS01'],
             'tingkat_kesulitan' => 'mudah',
             'waktu_mulai' => $waktuMulai,
             'waktu_selesai' => $waktuSelesai,
@@ -124,6 +139,7 @@ class KuisJadwalValidationTest extends TestCase
             'judul' => 'Ulangan Tengah Semester',
             'kategori' => 'ulangan',
             'id_mapel' => $this->mapel->id_mapel,
+            'kelas' => ['KLS01'],
             'tingkat_kesulitan' => 'sedang',
             'waktu_mulai' => $waktuMulai,
             'waktu_selesai' => $waktuSelesai,
@@ -154,6 +170,7 @@ class KuisJadwalValidationTest extends TestCase
             'judul' => 'Kuis Asli Diupdate',
             'kategori' => 'kuis harian',
             'id_mapel' => $this->mapel->id_mapel,
+            'kelas' => ['KLS01'],
             'tingkat_kesulitan' => 'mudah',
             'waktu_mulai' => Carbon::now()->subMinutes(15)->format('Y-m-d H:i'),
         ]);
@@ -179,6 +196,7 @@ class KuisJadwalValidationTest extends TestCase
             'judul' => 'Kuis Jadwal Terbalik Diupdate',
             'kategori' => 'kuis harian',
             'id_mapel' => $this->mapel->id_mapel,
+            'kelas' => ['KLS01'],
             'tingkat_kesulitan' => 'mudah',
             'waktu_mulai' => Carbon::now()->addHours(2)->format('Y-m-d H:i'),
             'waktu_selesai' => Carbon::now()->addHours(1)->format('Y-m-d H:i'),

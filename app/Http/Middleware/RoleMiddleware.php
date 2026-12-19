@@ -2,9 +2,9 @@
 
 namespace App\Http\Middleware;
 
+use App\Models\User;
 use Closure;
 use Illuminate\Http\Request;
-use Illuminate\Support\Facades\Auth;
 use Symfony\Component\HttpFoundation\Response;
 
 class RoleMiddleware
@@ -14,13 +14,23 @@ class RoleMiddleware
      *
      * @param  Closure(Request): (Response)  $next
      */
-    public function handle(Request $request, Closure $next, ...$roles): Response
+    public function handle(Request $request, Closure $next, string ...$roles): Response
     {
-        if (!Auth::check()) {
+        $user = $request->user();
+
+        if ($user === null) {
             return redirect()->route('login');
         }
 
-        if (!in_array(Auth::user()->role, $roles, true)) {
+        if (! $user instanceof User) {
+            abort(403, 'Anda tidak memiliki akses.');
+        }
+
+        if ($roles === []) {
+            abort(403, 'Anda tidak memiliki akses.');
+        }
+
+        if (! in_array($user->role, $roles, true)) {
             abort(403, 'Anda tidak memiliki akses.');
         }
 

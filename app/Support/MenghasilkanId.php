@@ -8,30 +8,43 @@ use InvalidArgumentException;
 trait MenghasilkanId
 {
     /**
-     * Ambil nomor urut tertinggi yang sudah dipakai, lalu tambah satu.
-     * Pakai MAX, bukan COUNT, supaya ID tidak bentrok setelah ada baris terhapus.
+     * Menghasilkan ID berikutnya dari nomor urut tertinggi yang sudah digunakan.
+     *
+     * @param  non-empty-string  $awalan
+     * @param  int<1, max>  $lebarNomor
+     * @return non-empty-string
+     *
+     * @throws InvalidArgumentException Jika identifier atau lebar nomor tidak valid.
      */
     protected function idBerikutnya(
-        string $tabel,
-        string $kolom,
-        string $prefix,
-        int $panjang = 3
+        string $namaTabel,
+        string $namaKolom,
+        string $awalan,
+        int $lebarNomor = 3
     ): string {
-        foreach ([$tabel, $kolom] as $identifier) {
-            if (! preg_match('/^[a-z_][a-z0-9_]*$/i', $identifier)) {
-                throw new InvalidArgumentException("Identifier tidak valid: {$identifier}");
+        foreach ([$namaTabel, $namaKolom] as $namaIdentifier) {
+            if (preg_match('/^[a-z_][a-z0-9_]*\z/i', $namaIdentifier) !== 1) {
+                throw new InvalidArgumentException("Identifier tidak valid: {$namaIdentifier}");
             }
         }
 
-        $awalPotongan = strlen($prefix) + 1;
+        if (preg_match('/^[a-z0-9]+\z/i', $awalan) !== 1) {
+            throw new InvalidArgumentException('Prefix ID harus berupa teks alfanumerik dan tidak boleh kosong.');
+        }
 
-        $terakhir = (int) DB::table($tabel)
-            ->where($kolom, 'like', $prefix.'%')
+        if ($lebarNomor < 1) {
+            throw new InvalidArgumentException('Panjang nomor ID harus lebih besar dari 0.');
+        }
+
+        $posisiNomor = strlen($awalan) + 1;
+
+        $nomorTerakhir = (int) DB::table($namaTabel)
+            ->where($namaKolom, 'like', $awalan.'%')
             ->selectRaw(
-                "MAX(CAST(SUBSTRING(`{$kolom}`, {$awalPotongan}) AS UNSIGNED)) AS nomor"
+                "MAX(CAST(SUBSTRING(`{$namaKolom}`, {$posisiNomor}) AS UNSIGNED)) AS nomor"
             )
             ->value('nomor');
 
-        return $prefix.str_pad((string) ($terakhir + 1), $panjang, '0', STR_PAD_LEFT);
+        return $awalan.str_pad((string) ($nomorTerakhir + 1), $lebarNomor, '0', STR_PAD_LEFT);
     }
 }
